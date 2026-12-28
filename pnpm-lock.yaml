@@ -175,7 +175,7 @@ importers:
 
   .: {}
 
-  app:
+  frontend:
     dependencies:
       '@babel/runtime':
         specifier: ^7.29.20
@@ -263,7 +263,7 @@ importers:
         specifier: ^5.7.3
         version: 5.9.3
 
-  server:
+  backend:
     dependencies:
       '@numera/shared':
         specifier: workspace:*

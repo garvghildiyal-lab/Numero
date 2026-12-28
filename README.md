@@ -5,8 +5,8 @@ Competitive brain-game arena built with Expo + React Native + TypeScript (iOS, A
 ## Monorepo Layout
 
 - `/shared` — Pure TypeScript contracts, Zod schemas, Elo rating math, XP/streak logic, round scoring, game catalog, and security guards (`assertNoAnswerLeak`).
-- `/server` — Node.js + Express + Prisma (PostgreSQL) + Redis backend. Server-authoritative question generation, validation, scoring, and match review gating.
-- `/app` — Expo + React Native + TypeScript client with the **Neon Arena** 3D design system, tactile raised 3D buttons/keypad, tilting game cards, lazy-loaded R3F 3D mascot (**Nume**), countdown, and victory trophy scenes, plus Low-Graphics / Reduced-Motion 2D mode.
+- `/backend` — Node.js + Express + Prisma (PostgreSQL) + Redis backend (`@numera/server`). Server-authoritative question generation, validation, scoring, and match review gating.
+- `/frontend` — Expo + React Native + TypeScript client (`@numera/app`) with the **Neon Arena** 3D design system, tactile raised 3D buttons/keypad, tilting game cards, lazy-loaded R3F 3D mascot (**Nume**), countdown, and victory trophy scenes, plus Low-Graphics / Reduced-Motion 2D mode.
 
 ## Prerequisites
 
@@ -38,12 +38,12 @@ Competitive brain-game arena built with Expo + React Native + TypeScript (iOS, A
 
 4. Run backend server:
    ```bash
-   pnpm dev:server
+   pnpm dev:backend
    ```
 
 5. Run Expo Web (or scan QR for iOS/Android):
    ```bash
-   pnpm dev:app
+   pnpm dev:frontend
    ```
 
 ## Tests & Checks

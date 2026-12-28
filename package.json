@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "packageManager": "pnpm@12.21.0",
   "scripts": {
+    "dev:backend": "pnpm --filter @numera/server dev",
+    "dev:frontend": "pnpm --filter @numera/app web",
     "dev:server": "pnpm --filter @numera/server dev",
     "dev:app": "pnpm --filter @numera/app web",
     "build": "pnpm --filter @numera/shared build && pnpm --filter @numera/server build",

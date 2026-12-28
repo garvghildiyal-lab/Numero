@@ -1,7 +1,7 @@
 packages:
   - "shared"
-  - "server"
-  - "app"
+  - "backend"
+  - "frontend"
 
 nodeLinker: hoisted
 

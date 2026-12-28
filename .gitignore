@@ -10,7 +10,7 @@ coverage/
 # Secrets & env
 .env
 .env.local
-server/.env
+backend/.env
 *.log
 
 # OS / home directory artifacts (since workspace root is $HOME)
@@ -25,4 +25,4 @@ server/.env
 .local/
 .npm/
 .profile
-server/prisma/*.db
+backend/prisma/*.db
