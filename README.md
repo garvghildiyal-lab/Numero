@@ -1,6 +1,6 @@
 <div align="center">
 
-# ⚡ NUMERA
+# ⚡ NUMERO
 
 **Competitive Brain-Game Arena — Maths · Puzzle · Memory · Logic**
 
