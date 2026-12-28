@@ -67,6 +67,8 @@ export default function MatchScreen() {
 
   const lowGraphics = useSettingsStore((s) => s.lowGraphics);
   const toggleLowGraphics = useSettingsStore((s) => s.toggleLowGraphics);
+  const autoLock = useSettingsStore((s) => s.autoLock);
+  const toggleAutoLock = useSettingsStore((s) => s.toggleAutoLock);
   const soundEnabled = useSettingsStore((s) => s.soundEnabled);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
   const playerName = useSettingsStore((s) => s.playerName);
@@ -289,12 +291,36 @@ export default function MatchScreen() {
                 ) : null}
               </View>
 
-              <Pressable onPress={toggleLowGraphics} style={styles.gfxToggle}>
-                <Cpu size={14} color={lowGraphics ? COLORS.amber : COLORS.cyan} />
-                <Text style={[styles.gfxText, { color: lowGraphics ? COLORS.amber : COLORS.cyan }]}>
-                  {lowGraphics ? '2D' : '3D'}
-                </Text>
-              </Pressable>
+              <View style={styles.hudRightControls}>
+                <Pressable
+                  testID="toggle-autolock"
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: autoLock }}
+                  accessibilityLabel="Toggle auto-lock answer submission"
+                  onPress={toggleAutoLock}
+                  style={[
+                    styles.gfxToggle,
+                    autoLock && { borderColor: COLORS.emerald, backgroundColor: COLORS.emeraldSoft },
+                  ]}
+                >
+                  <Zap size={13} color={autoLock ? COLORS.emerald : COLORS.textMuted} />
+                  <Text
+                    style={[
+                      styles.gfxText,
+                      { color: autoLock ? COLORS.emerald : COLORS.textMuted },
+                    ]}
+                  >
+                    {autoLock ? 'Auto' : 'Manual'}
+                  </Text>
+                </Pressable>
+
+                <Pressable onPress={toggleLowGraphics} style={styles.gfxToggle}>
+                  <Cpu size={14} color={lowGraphics ? COLORS.amber : COLORS.cyan} />
+                  <Text style={[styles.gfxText, { color: lowGraphics ? COLORS.amber : COLORS.cyan }]}>
+                    {lowGraphics ? '2D' : '3D'}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
 
             {/* Scoreboard */}
@@ -436,6 +462,8 @@ export default function MatchScreen() {
                         allowNegative={activeRound.publicPayload.allowNegative}
                         submitting={submitting}
                         canSubmit={Boolean(inputValue.trim() && inputValue !== '-')}
+                        autoLock={autoLock}
+                        valueKey={inputValue}
                       />
                     </View>
                   </View>
@@ -445,6 +473,7 @@ export default function MatchScreen() {
                   <TargetSumView
                     payload={activeRound.publicPayload}
                     submitting={submitting}
+                    autoLock={autoLock}
                     onSubmit={submitAnswer}
                   />
                 ) : null}
@@ -452,6 +481,7 @@ export default function MatchScreen() {
                   <GridSlideView
                     payload={activeRound.publicPayload}
                     submitting={submitting}
+                    autoLock={autoLock}
                     onSubmit={submitAnswer}
                   />
                 ) : null}
@@ -459,6 +489,7 @@ export default function MatchScreen() {
                   <PathLinkView
                     payload={activeRound.publicPayload}
                     submitting={submitting}
+                    autoLock={autoLock}
                     onSubmit={submitAnswer}
                   />
                 ) : null}
@@ -466,6 +497,7 @@ export default function MatchScreen() {
                   <EchoMatrixView
                     payload={activeRound.publicPayload}
                     submitting={submitting}
+                    autoLock={autoLock}
                     onSubmit={submitAnswer}
                   />
                 ) : null}
@@ -473,6 +505,7 @@ export default function MatchScreen() {
                   <CipherFlashView
                     payload={activeRound.publicPayload}
                     submitting={submitting}
+                    autoLock={autoLock}
                     onSubmit={submitAnswer}
                   />
                 ) : null}
@@ -480,6 +513,7 @@ export default function MatchScreen() {
                   <RuleBreakerView
                     payload={activeRound.publicPayload}
                     submitting={submitting}
+                    autoLock={autoLock}
                     onSubmit={submitAnswer}
                   />
                 ) : null}
@@ -487,6 +521,7 @@ export default function MatchScreen() {
                   <BalanceScaleView
                     payload={activeRound.publicPayload}
                     submitting={submitting}
+                    autoLock={autoLock}
                     onSubmit={submitAnswer}
                   />
                 ) : null}
@@ -685,6 +720,7 @@ const styles = StyleSheet.create({
   hudCenter: { alignItems: 'center', flex: 1 },
   hudModeLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 1.2, textAlign: 'center' },
   hudRoundLabel: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 2 },
+  hudRightControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   gfxToggle: {
     flexDirection: 'row',
     alignItems: 'center',

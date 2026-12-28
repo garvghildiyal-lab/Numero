@@ -9,7 +9,7 @@ import type {
   TargetSumPublicPayload,
 } from '@numera/shared';
 import { CheckCircle2, Eye, EyeOff, RotateCcw } from 'lucide-react-native';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button3D } from '../../design/Button3D';
 import { Keypad3D } from '../../design/Keypad3D';
@@ -38,26 +38,37 @@ function isOrthogonal4(a: number, b: number): boolean {
 export function TargetSumView({
   payload,
   submitting,
+  autoLock = true,
   onSubmit,
 }: {
   payload: TargetSumPublicPayload;
   submitting: boolean;
+  autoLock?: boolean;
   onSubmit: (ans: SubmittedAnswerValue) => void;
 }) {
   const [selected, setSelected] = useState<number[]>([]);
+  const autoSubmittedRef = useRef(false);
 
   useEffect(() => {
     setSelected([]);
+    autoSubmittedRef.current = false;
   }, [payload]);
 
   const currentSum = selected.reduce((acc, idx) => acc + (payload.tiles[idx] ?? 0), 0);
   const matched = selected.length > 0 && currentSum === payload.target;
 
   const toggle = (idx: number) => {
-    if (submitting) return;
-    setSelected((prev) =>
-      prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
-    );
+    if (submitting || autoSubmittedRef.current) return;
+    const next = selected.includes(idx)
+      ? selected.filter((i) => i !== idx)
+      : [...selected, idx];
+    setSelected(next);
+
+    const nextSum = next.reduce((acc, i) => acc + (payload.tiles[i] ?? 0), 0);
+    if (autoLock && next.length > 0 && nextSum === payload.target) {
+      autoSubmittedRef.current = true;
+      onSubmit(next);
+    }
   };
 
   return (
@@ -108,12 +119,22 @@ export function TargetSumView({
           style={{ flex: 0.5 }}
         />
         <Button3D
-          label="LOCK IN"
+          label={
+            matched && autoLock
+              ? 'AUTO-LOCKING...'
+              : autoLock
+                ? 'Auto-lock on match'
+                : 'LOCK IN'
+          }
           variant={matched ? 'emerald' : 'cyan'}
           size="md"
           loading={submitting}
           disabled={selected.length === 0}
-          onPress={() => onSubmit(selected)}
+          onPress={() => {
+            if (autoSubmittedRef.current) return;
+            autoSubmittedRef.current = true;
+            onSubmit(selected);
+          }}
           style={{ flex: 1 }}
         />
       </View>
@@ -125,24 +146,28 @@ export function TargetSumView({
 export function GridSlideView({
   payload,
   submitting,
+  autoLock = true,
   onSubmit,
 }: {
   payload: GridSlidePublicPayload;
   submitting: boolean;
+  autoLock?: boolean;
   onSubmit: (ans: SubmittedAnswerValue) => void;
 }) {
   const [board, setBoard] = useState<number[]>(payload.board);
   const [moves, setMoves] = useState<number[]>([]);
+  const autoSubmittedRef = useRef(false);
 
   useEffect(() => {
     setBoard(payload.board);
     setMoves([]);
+    autoSubmittedRef.current = false;
   }, [payload]);
 
   const solved = [1, 2, 3, 4, 5, 6, 7, 8, 0].every((v, i) => board[i] === v);
 
   const tapTile = (idx: number) => {
-    if (submitting || solved) return;
+    if (submitting || solved || autoSubmittedRef.current) return;
     const emptyIdx = board.indexOf(0);
     if (!getAdjacent3(emptyIdx).includes(idx)) return;
     const next = [...board];
@@ -151,7 +176,8 @@ export function GridSlideView({
     setBoard(next);
     setMoves(nextMoves);
 
-    if ([1, 2, 3, 4, 5, 6, 7, 8, 0].every((v, i) => next[i] === v)) {
+    if (autoLock && [1, 2, 3, 4, 5, 6, 7, 8, 0].every((v, i) => next[i] === v)) {
+      autoSubmittedRef.current = true;
       onSubmit(nextMoves);
     }
   };
@@ -209,12 +235,16 @@ export function GridSlideView({
           style={{ flex: 1 }}
         />
         <Button3D
-          label={solved ? 'SOLVED!' : 'Submit Moves'}
+          label={solved ? (autoLock ? 'AUTO-LOCKING...' : 'SOLVED! LOCK IN') : 'Submit Moves'}
           variant="amber"
           size="md"
           loading={submitting}
           disabled={!solved}
-          onPress={() => onSubmit(moves)}
+          onPress={() => {
+            if (autoSubmittedRef.current) return;
+            autoSubmittedRef.current = true;
+            onSubmit(moves);
+          }}
           style={{ flex: 1 }}
         />
       </View>
@@ -226,14 +256,17 @@ export function GridSlideView({
 export function PathLinkView({
   payload,
   submitting,
+  autoLock = true,
   onSubmit,
 }: {
   payload: PathLinkPublicPayload;
   submitting: boolean;
+  autoLock?: boolean;
   onSubmit: (ans: SubmittedAnswerValue) => void;
 }) {
   const [activePairId, setActivePairId] = useState<number>(payload.pairs[0]?.id ?? 1);
   const [paths, setPaths] = useState<Record<string, number[]>>({});
+  const autoSubmittedRef = useRef(false);
 
   useEffect(() => {
     setActivePairId(payload.pairs[0]?.id ?? 1);
@@ -242,6 +275,7 @@ export function PathLinkView({
       init[String(p.id)] = [p.endpoints[0]];
     }
     setPaths(init);
+    autoSubmittedRef.current = false;
   }, [payload]);
 
   const ownerOfCell = (cell: number): { color: string; label?: string; isEndpoint: boolean } | null => {
@@ -256,17 +290,19 @@ export function PathLinkView({
     return null;
   };
 
-  const isPairComplete = (pId: number) => {
+  const checkPairComplete = (pId: number, pathMap: Record<string, number[]>) => {
     const pair = payload.pairs.find((p) => p.id === pId);
-    const path = paths[String(pId)] ?? [];
+    const path = pathMap[String(pId)] ?? [];
     if (!pair || path.length < 2) return false;
     return path[0] === pair.endpoints[0] && path[path.length - 1] === pair.endpoints[1];
   };
 
-  const allComplete = payload.pairs.every((p) => isPairComplete(p.id));
+  const isPairComplete = (pId: number) => checkPairComplete(pId, paths);
+
+  const allComplete = payload.pairs.every((p) => checkPairComplete(p.id, paths));
 
   const tapCell = (cell: number) => {
-    if (submitting) return;
+    if (submitting || autoSubmittedRef.current) return;
     // Allow switching active pair by tapping its starting/ending endpoint if not currently extending it
     const epPair = payload.pairs.find((p) => p.endpoints[0] === cell);
     if (epPair && epPair.id !== activePairId) {
@@ -298,12 +334,21 @@ export function PathLinkView({
     if (curPath.includes(cell)) return;
 
     const nextPath = [...curPath, cell];
-    setPaths((prev) => ({ ...prev, [key]: nextPath }));
+    const nextPaths = { ...paths, [key]: nextPath };
+    setPaths(nextPaths);
+
+    if (payload.pairs.every((p) => checkPairComplete(p.id, nextPaths))) {
+      if (autoLock) {
+        autoSubmittedRef.current = true;
+        onSubmit(nextPaths);
+      }
+      return;
+    }
 
     // Auto-select next unfinished pair
     if (cell === activePair.endpoints[1]) {
       const nextUnfinished = payload.pairs.find(
-        (p) => p.id !== activePairId && !isPairComplete(p.id)
+        (p) => p.id !== activePairId && !checkPairComplete(p.id, nextPaths)
       );
       if (nextUnfinished) setActivePairId(nextUnfinished.id);
     }
@@ -381,12 +426,24 @@ export function PathLinkView({
           style={{ flex: 0.6 }}
         />
         <Button3D
-          label={allComplete ? 'LOCK IN' : 'Connect All Pairs'}
+          label={
+            allComplete
+              ? autoLock
+                ? 'AUTO-LOCKING...'
+                : 'LOCK IN'
+              : autoLock
+                ? 'Connect All (Auto-lock)'
+                : 'Connect All Pairs'
+          }
           variant={allComplete ? 'emerald' : 'amber'}
           size="md"
           loading={submitting}
           disabled={!allComplete}
-          onPress={() => onSubmit(paths)}
+          onPress={() => {
+            if (autoSubmittedRef.current) return;
+            autoSubmittedRef.current = true;
+            onSubmit(paths);
+          }}
           style={{ flex: 1 }}
         />
       </View>
@@ -398,30 +455,41 @@ export function PathLinkView({
 export function EchoMatrixView({
   payload,
   submitting,
+  autoLock = true,
   onSubmit,
 }: {
   payload: EchoMatrixPublicPayload;
   submitting: boolean;
+  autoLock?: boolean;
   onSubmit: (ans: SubmittedAnswerValue) => void;
 }) {
   const [phase, setPhase] = useState<'MEMORIZE' | 'RECALL'>('MEMORIZE');
   const [selected, setSelected] = useState<number[]>([]);
+  const autoSubmittedRef = useRef(false);
 
   useEffect(() => {
     setPhase('MEMORIZE');
     setSelected([]);
+    autoSubmittedRef.current = false;
     const t = setTimeout(() => setPhase('RECALL'), payload.memorizeMs);
     return () => clearTimeout(t);
   }, [payload]);
 
   const total = payload.size * payload.size;
   const toggleCell = (idx: number) => {
-    if (phase !== 'RECALL' || submitting) return;
-    setSelected((prev) => {
-      if (prev.includes(idx)) return prev.filter((i) => i !== idx);
-      if (prev.length >= payload.requiredCount) return prev;
-      return [...prev, idx];
-    });
+    if (phase !== 'RECALL' || submitting || autoSubmittedRef.current) return;
+    if (selected.includes(idx)) {
+      setSelected((prev) => prev.filter((i) => i !== idx));
+      return;
+    }
+    if (selected.length >= payload.requiredCount) return;
+    const next = [...selected, idx];
+    setSelected(next);
+
+    if (autoLock && next.length === payload.requiredCount) {
+      autoSubmittedRef.current = true;
+      onSubmit(next);
+    }
   };
 
   return (
@@ -468,12 +536,24 @@ export function EchoMatrixView({
       </View>
 
       <Button3D
-        label={phase === 'MEMORIZE' ? 'Watching pattern...' : 'LOCK IN PATTERN'}
+        label={
+          phase === 'MEMORIZE'
+            ? 'Watching pattern...'
+            : selected.length === payload.requiredCount && autoLock
+              ? 'AUTO-LOCKING...'
+              : autoLock
+                ? `Auto-lock on ${payload.requiredCount} tiles`
+                : 'LOCK IN PATTERN'
+        }
         variant="violet"
         size="lg"
         loading={submitting}
         disabled={phase === 'MEMORIZE' || selected.length !== payload.requiredCount}
-        onPress={() => onSubmit(selected)}
+        onPress={() => {
+          if (autoSubmittedRef.current) return;
+          autoSubmittedRef.current = true;
+          onSubmit(selected);
+        }}
       />
     </View>
   );
@@ -483,10 +563,12 @@ export function EchoMatrixView({
 export function CipherFlashView({
   payload,
   submitting,
+  autoLock = true,
   onSubmit,
 }: {
   payload: CipherFlashPublicPayload;
   submitting: boolean;
+  autoLock?: boolean;
   onSubmit: (ans: SubmittedAnswerValue) => void;
 }) {
   const [phase, setPhase] = useState<'MEMORIZE' | 'RECALL'>('MEMORIZE');
@@ -542,6 +624,8 @@ export function CipherFlashView({
           onSubmit={submit}
           submitting={submitting}
           canSubmit={Boolean(inputValue.trim())}
+          autoLock={autoLock}
+          valueKey={inputValue}
         />
       ) : null}
     </View>
@@ -552,12 +636,22 @@ export function CipherFlashView({
 export function RuleBreakerView({
   payload,
   submitting,
+  autoLock = true,
   onSubmit,
 }: {
   payload: RuleBreakerPublicPayload;
   submitting: boolean;
+  autoLock?: boolean;
   onSubmit: (ans: SubmittedAnswerValue) => void;
 }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const autoSubmittedRef = useRef(false);
+
+  useEffect(() => {
+    setSelectedId(null);
+    autoSubmittedRef.current = false;
+  }, [payload]);
+
   return (
     <View style={styles.gameCol}>
       <View style={styles.questionCardFlat}>
@@ -595,15 +689,38 @@ export function RuleBreakerView({
           <View key={opt.id} style={styles.optionCell}>
             <Button3D
               label={opt.label}
-              variant="emerald"
+              variant={!autoLock && selectedId === opt.id ? 'cyan' : 'emerald'}
               size="lg"
               depth={5}
               disabled={submitting}
-              onPress={() => onSubmit(opt.id)}
+              onPress={() => {
+                if (autoLock) {
+                  if (autoSubmittedRef.current) return;
+                  autoSubmittedRef.current = true;
+                  onSubmit(opt.id);
+                } else {
+                  setSelectedId(opt.id);
+                }
+              }}
             />
           </View>
         ))}
       </View>
+
+      {!autoLock ? (
+        <Button3D
+          label="LOCK IN"
+          variant="emerald"
+          size="md"
+          loading={submitting}
+          disabled={!selectedId}
+          onPress={() => {
+            if (!selectedId || autoSubmittedRef.current) return;
+            autoSubmittedRef.current = true;
+            onSubmit(selectedId);
+          }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -612,10 +729,12 @@ export function RuleBreakerView({
 export function BalanceScaleView({
   payload,
   submitting,
+  autoLock = true,
   onSubmit,
 }: {
   payload: BalanceScalePublicPayload;
   submitting: boolean;
+  autoLock?: boolean;
   onSubmit: (ans: SubmittedAnswerValue) => void;
 }) {
   const [inputValue, setInputValue] = useState('');
@@ -657,6 +776,8 @@ export function BalanceScaleView({
         onSubmit={submit}
         submitting={submitting}
         canSubmit={Boolean(inputValue.trim())}
+        autoLock={autoLock}
+        valueKey={inputValue}
       />
     </View>
   );

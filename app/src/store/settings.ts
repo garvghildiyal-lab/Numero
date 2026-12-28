@@ -8,6 +8,7 @@ interface SettingsState {
   lowGraphics: boolean;
   soundEnabled: boolean;
   hapticsEnabled: boolean;
+  autoLock: boolean;
   playerName: string;
   hydrated: boolean;
   hydrate: () => Promise<void>;
@@ -15,6 +16,8 @@ interface SettingsState {
   toggleLowGraphics: () => void;
   toggleSound: () => void;
   toggleHaptics: () => void;
+  setAutoLock: (value: boolean) => void;
+  toggleAutoLock: () => void;
   setPlayerName: (name: string) => void;
 }
 
@@ -25,7 +28,9 @@ function detectInitialReducedMotion(): boolean {
   return false;
 }
 
-async function persist(state: Pick<SettingsState, 'lowGraphics' | 'soundEnabled' | 'hapticsEnabled' | 'playerName'>) {
+async function persist(
+  state: Pick<SettingsState, 'lowGraphics' | 'soundEnabled' | 'hapticsEnabled' | 'autoLock' | 'playerName'>
+) {
   try {
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
@@ -37,6 +42,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   lowGraphics: detectInitialReducedMotion(),
   soundEnabled: true,
   hapticsEnabled: true,
+  autoLock: true,
   playerName: 'Arena Pilot',
   hydrated: false,
 
@@ -52,6 +58,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
               : detectInitialReducedMotion(),
           soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
           hapticsEnabled: typeof parsed.hapticsEnabled === 'boolean' ? parsed.hapticsEnabled : true,
+          autoLock: typeof parsed.autoLock === 'boolean' ? parsed.autoLock : true,
           playerName:
             typeof parsed.playerName === 'string' && parsed.playerName.trim()
               ? parsed.playerName.trim()
@@ -79,6 +86,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       lowGraphics: value,
       soundEnabled: s.soundEnabled,
       hapticsEnabled: s.hapticsEnabled,
+      autoLock: s.autoLock,
       playerName: s.playerName,
     });
   },
@@ -95,6 +103,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       lowGraphics: s.lowGraphics,
       soundEnabled: next,
       hapticsEnabled: s.hapticsEnabled,
+      autoLock: s.autoLock,
       playerName: s.playerName,
     });
   },
@@ -107,8 +116,25 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       lowGraphics: s.lowGraphics,
       soundEnabled: s.soundEnabled,
       hapticsEnabled: next,
+      autoLock: s.autoLock,
       playerName: s.playerName,
     });
+  },
+
+  setAutoLock: (value) => {
+    set({ autoLock: value });
+    const s = get();
+    persist({
+      lowGraphics: s.lowGraphics,
+      soundEnabled: s.soundEnabled,
+      hapticsEnabled: s.hapticsEnabled,
+      autoLock: value,
+      playerName: s.playerName,
+    });
+  },
+
+  toggleAutoLock: () => {
+    get().setAutoLock(!get().autoLock);
   },
 
   setPlayerName: (name) => {
@@ -119,6 +145,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       lowGraphics: s.lowGraphics,
       soundEnabled: s.soundEnabled,
       hapticsEnabled: s.hapticsEnabled,
+      autoLock: s.autoLock,
       playerName: clean,
     });
   },
