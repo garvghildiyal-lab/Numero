@@ -16,7 +16,7 @@ function NumePrism({ mood }: { mood: NumeMood }) {
 
     if (coreRef.current) {
       coreRef.current.position.y = Math.sin(t * 2.1) * 0.14;
-      coreRef.current.rotation.y += delta * 0.7 * speed;
+      coreRef.current.rotation.y = Math.sin(t * 0.85 * speed) * 0.32;
       coreRef.current.rotation.z = Math.sin(t * 1.3) * 0.08;
     }
     if (ring1Ref.current) {

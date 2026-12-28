@@ -527,7 +527,7 @@ export default function HomeScreen() {
 
             {/* Recent Matches (PostgreSQL live) */}
             <View style={styles.sectionHeader}>
-              <View>
+              <View style={styles.sectionHeaderText}>
                 <Text style={styles.sectionTitle}>Recent Matches</Text>
                 <Text style={styles.sectionSubtitle}>
                   Persisted live in PostgreSQL with full post-match review
@@ -601,18 +601,18 @@ export default function HomeScreen() {
                                   : 'LOSS'}
                         </Text>
                       </View>
-                      <View>
-                        <Text style={styles.historyTitle}>
+                      <View style={styles.historyMetaCol}>
+                        <Text style={styles.historyTitle} numberOfLines={1} ellipsizeMode="tail">
                           Pulse Arithmetic ·{' '}
-                          {m.mode === 'BOT' ? `Bot (${m.botDifficulty ?? 'TACTICIAN'})` : 'Practice'}
+                          {m.mode === 'BOT' ? `${m.botDifficulty ?? 'TACTICIAN'}` : 'Practice'}
                         </Text>
-                        <Text style={styles.historyMeta}>
+                        <Text style={styles.historyMeta} numberOfLines={1}>
                           {m.correctCount}/{m.totalRounds} correct · +{m.xpEarned} XP
                         </Text>
                       </View>
                     </View>
                     <View style={styles.historyRight}>
-                      <Text style={styles.historyScore}>
+                      <Text style={styles.historyScore} numberOfLines={1}>
                         {m.score}
                         {m.opponentScore !== null ? ` vs ${m.opponentScore}` : ''}
                       </Text>
@@ -937,9 +937,13 @@ const styles = StyleSheet.create({
   },
   sectionHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
+  },
+  sectionHeaderText: {
+    flex: 1,
+    minWidth: 0,
   },
   sectionTitle: {
     color: COLORS.textPrimary,
@@ -958,6 +962,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 6,
     paddingHorizontal: 10,
+    flexShrink: 0,
   },
   refreshLinkText: {
     color: COLORS.cyan,
@@ -1101,15 +1106,21 @@ const styles = StyleSheet.create({
   historyLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     flex: 1,
+    minWidth: 0,
+  },
+  historyMetaCol: {
+    flex: 1,
+    minWidth: 0,
   },
   resultPill: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: 8,
-    minWidth: 68,
+    minWidth: 62,
     alignItems: 'center',
+    flexShrink: 0,
   },
   resultPillText: {
     fontSize: 11,
@@ -1128,10 +1139,11 @@ const styles = StyleSheet.create({
   },
   historyRight: {
     alignItems: 'flex-end',
+    flexShrink: 0,
   },
   historyScore: {
     color: COLORS.textPrimary,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
   },
   historyReviewLink: {
