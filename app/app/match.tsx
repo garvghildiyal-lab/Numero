@@ -1,4 +1,10 @@
-import type { MatchSummary, RoundOutcome } from '@numera/shared';
+import {
+  CATEGORY_META,
+  getGameById,
+  type MatchSummary,
+  type RoundOutcome,
+  type SubmittedAnswerValue,
+} from '@numera/shared';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -29,11 +35,27 @@ import { Button3D } from '../src/design/Button3D';
 import { triggerErrorFeedback, triggerSuccessFeedback } from '../src/design/haptics';
 import { Keypad3D } from '../src/design/Keypad3D';
 import { COLORS, RADII, SPACING } from '../src/design/tokens';
+import {
+  BalanceScaleView,
+  CipherFlashView,
+  EchoMatrixView,
+  GridSlideView,
+  PathLinkView,
+  RuleBreakerView,
+  TargetSumView,
+} from '../src/features/game/GamePlayViews';
 import { api } from '../src/services/api';
 import { useSettingsStore } from '../src/store/settings';
 import { Countdown3D } from '../src/three/Countdown3D';
 import { MascotNume, type NumeMood } from '../src/three/MascotNume';
 import { VictoryScene } from '../src/three/VictoryScene';
+
+function formatSubmitted(val: SubmittedAnswerValue): string {
+  if (val === null || val === undefined) return 'Timeout';
+  if (Array.isArray(val)) return `[${val.join(', ')}]`;
+  if (typeof val === 'object') return 'Paths';
+  return String(val);
+}
 
 export default function MatchScreen() {
   const router = useRouter();
@@ -57,7 +79,7 @@ export default function MatchScreen() {
   const [inputValue, setInputValue] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [lastOutcome, setLastOutcome] = useState<RoundOutcome | null>(null);
-  const [remainingMs, setRemainingMs] = useState(12_000);
+  const [remainingMs, setRemainingMs] = useState(15_000);
   const [showReviewList, setShowReviewList] = useState(reviewModeOnly);
   const [restarting, setRestarting] = useState(false);
 
@@ -93,25 +115,22 @@ export default function MatchScreen() {
     loadMatch();
   }, [loadMatch]);
 
-  // 3D Countdown ticker before round 0 starts
   useEffect(() => {
     if (!match || match.status !== 'ACTIVE' || countdown < 0) return;
     const timer = setTimeout(() => {
       if (countdown === 0) {
         setCountdown(-1);
         roundStartLocalRef.current = Date.now();
-        if (match.activeRound) {
-          setRemainingMs(match.activeRound.durationMs);
-        }
+        if (match.activeRound) setRemainingMs(match.activeRound.durationMs);
       } else {
         setCountdown((c) => c - 1);
       }
-    }, 680);
+    }, 620);
     return () => clearTimeout(timer);
   }, [countdown, match]);
 
   const submitAnswer = useCallback(
-    async (value: number | null) => {
+    async (value: SubmittedAnswerValue) => {
       if (!match || match.status !== 'ACTIVE' || !match.activeRound || submitting) return;
       setSubmitting(true);
       setError(null);
@@ -143,7 +162,6 @@ export default function MatchScreen() {
     [hapticsEnabled, match, soundEnabled, submitting]
   );
 
-  // Active round timer countdown
   useEffect(() => {
     if (!match || match.status !== 'ACTIVE' || !match.activeRound || countdown >= 0 || submitting) {
       return;
@@ -167,39 +185,25 @@ export default function MatchScreen() {
   const handleDigit = useCallback(
     (d: string) => {
       setInputValue((prev) => {
-        const maxLen = (match?.activeRound?.publicPayload.maxDigits ?? 5) + 1;
+        const maxLen =
+          match?.activeRound?.publicPayload.kind === 'pulse-arithmetic'
+            ? match.activeRound.publicPayload.maxDigits + 1
+            : 5;
         if (prev.length >= maxLen) return prev;
         if (prev === '0') return d;
         if (prev === '-0') return `-${d}`;
         return prev + d;
       });
     },
-    [match?.activeRound?.publicPayload.maxDigits]
+    [match?.activeRound?.publicPayload]
   );
-
-  const handleBackspace = useCallback(() => {
-    setInputValue((prev) => prev.slice(0, -1));
-  }, []);
-
-  const handleClear = useCallback(() => {
-    setInputValue('');
-  }, []);
-
-  const handleToggleSign = useCallback(() => {
-    setInputValue((prev) => (prev.startsWith('-') ? prev.slice(1) : `-${prev}`));
-  }, []);
-
-  const handleSubmit = useCallback(() => {
-    const parsed = Number(inputValue);
-    if (!inputValue.trim() || inputValue === '-' || !Number.isFinite(parsed)) return;
-    submitAnswer(Math.round(parsed));
-  }, [inputValue, submitAnswer]);
 
   const playAgain = async () => {
     if (!match) return;
     setRestarting(true);
     try {
-      const res = await api.startPulseMatch({
+      const res = await api.startMatch({
+        gameId: match.gameId,
         mode: match.mode === 'PRACTICE' ? 'PRACTICE' : 'BOT',
         botDifficulty: match.botDifficulty ?? 'TACTICIAN',
         totalRounds: match.totalRounds,
@@ -241,12 +245,12 @@ export default function MatchScreen() {
 
   if (!match) return null;
 
+  const gameMeta = getGameById(match.gameId);
+  const catMeta = CATEGORY_META[match.category];
   const isCompleted = match.status === 'COMPLETED';
   const activeRound = match.activeRound;
   const accuracy =
-    match.totalRounds > 0
-      ? Math.round((match.player.correctCount / match.totalRounds) * 100)
-      : 0;
+    match.totalRounds > 0 ? Math.round((match.player.correctCount / match.totalRounds) * 100) : 0;
   const won =
     match.mode === 'PRACTICE'
       ? accuracy >= 60
@@ -254,7 +258,7 @@ export default function MatchScreen() {
   const isDraw = match.mode === 'BOT' && match.winnerId === null;
 
   const timerRatio = activeRound ? Math.max(0, Math.min(1, remainingMs / activeRound.durationMs)) : 0;
-  const timerColor = timerRatio > 0.45 ? COLORS.cyan : timerRatio > 0.22 ? COLORS.amber : COLORS.rose;
+  const timerColor = timerRatio > 0.45 ? catMeta.accent : timerRatio > 0.22 ? COLORS.amber : COLORS.rose;
 
   let numeMood: NumeMood = 'idle';
   if (isCompleted) numeMood = won ? 'victory' : 'sad';
@@ -267,22 +271,16 @@ export default function MatchScreen() {
       <SafeAreaView style={styles.fill}>
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           <View style={styles.container}>
-            {/* Top Match HUD */}
+            {/* Top HUD */}
             <View style={styles.hudTop}>
-              <Pressable
-                onPress={() => router.replace('/')}
-                style={styles.backBtn}
-                accessibilityLabel="Back to Arena"
-              >
+              <Pressable onPress={() => router.replace('/')} style={styles.backBtn}>
                 <ArrowLeft size={18} color={COLORS.textPrimary} />
                 <Text style={styles.backText}>Arena</Text>
               </Pressable>
 
               <View style={styles.hudCenter}>
-                <Text style={styles.hudModeLabel}>
-                  {match.mode === 'BOT'
-                    ? `BOT DUEL · ${match.botDifficulty ?? 'TACTICIAN'}`
-                    : 'PRACTICE MODE'}
+                <Text style={[styles.hudModeLabel, { color: catMeta.accent }]}>
+                  {catMeta.label.toUpperCase()} · {gameMeta?.name.toUpperCase() ?? match.gameId.toUpperCase()}
                 </Text>
                 {!isCompleted ? (
                   <Text style={styles.hudRoundLabel}>
@@ -299,13 +297,13 @@ export default function MatchScreen() {
               </Pressable>
             </View>
 
-            {/* Live Scoreboard */}
+            {/* Scoreboard */}
             <View style={styles.scoreboard}>
               <View style={styles.scoreSide}>
                 <Text style={styles.scoreName} numberOfLines={1}>
                   {match.player.displayName}
                 </Text>
-                <Text testID="player-score" style={[styles.scoreVal, { color: COLORS.cyan }]}>
+                <Text testID="player-score" style={[styles.scoreVal, { color: catMeta.accent }]}>
                   {match.player.score}
                 </Text>
                 <View style={styles.streakMini}>
@@ -314,7 +312,7 @@ export default function MatchScreen() {
                 </View>
               </View>
 
-              <MascotNume size={isWide ? 76 : 64} mood={numeMood} />
+              <MascotNume size={isWide ? 74 : 62} mood={numeMood} />
 
               {match.opponent ? (
                 <View style={[styles.scoreSide, { alignItems: 'flex-end' }]}>
@@ -327,9 +325,7 @@ export default function MatchScreen() {
                   <Text testID="bot-score" style={[styles.scoreVal, { color: COLORS.violet }]}>
                     {match.opponent.score}
                   </Text>
-                  <Text style={styles.streakMiniText}>
-                    {match.opponent.correctCount} solved
-                  </Text>
+                  <Text style={styles.streakMiniText}>{match.opponent.correctCount} solved</Text>
                 </View>
               ) : (
                 <View style={[styles.scoreSide, { alignItems: 'flex-end' }]}>
@@ -339,9 +335,7 @@ export default function MatchScreen() {
                       ? `${Math.round((match.player.correctCount / match.currentRoundIndex) * 100)}%`
                       : '--'}
                   </Text>
-                  <Text style={styles.streakMiniText}>
-                    {match.player.correctCount} correct
-                  </Text>
+                  <Text style={styles.streakMiniText}>{match.player.correctCount} correct</Text>
                 </View>
               )}
             </View>
@@ -355,45 +349,25 @@ export default function MatchScreen() {
             {/* Stage 1: 3D Countdown */}
             {!isCompleted && countdown >= 0 ? (
               <View style={styles.countdownWrap}>
-                <Countdown3D value={countdown} />
+                <Countdown3D value={countdown} title={gameMeta?.name ?? 'Numera Arena'} />
                 <Text style={styles.countdownHint}>
-                  Keyboard shortcuts supported on web · Answers stay server-side
+                  Server-verified {catMeta.label.toLowerCase()} challenge · Zero answer leaks
                 </Text>
               </View>
             ) : null}
 
-            {/* Stage 2: Active High-Contrast Question Plate + 3D Keypad */}
+            {/* Stage 2: Active Round */}
             {!isCompleted && countdown < 0 && activeRound ? (
-              <View style={[styles.arenaGrid, isWide && styles.arenaGridWide]}>
-                <View style={styles.promptColumn}>
-                  {/* Flat high-contrast question card (zero glow over text) */}
-                  <View style={styles.questionPlate}>
-                    <View style={styles.plateMetaRow}>
-                      <View style={styles.subTypePill}>
-                        <Zap size={12} color={COLORS.cyan} />
-                        <Text style={styles.subTypeText}>
-                          {activeRound.publicPayload.hintLabel.toUpperCase()}
-                        </Text>
-                      </View>
-                      <View style={styles.timerReadout}>
-                        <Timer size={14} color={timerColor} />
-                        <Text style={[styles.timerText, { color: timerColor }]}>
-                          {(remainingMs / 1000).toFixed(1)}s
-                        </Text>
-                      </View>
+              <View style={styles.activeStage}>
+                {/* Shared Timer Bar */}
+                <View style={styles.timerStrip}>
+                  <View style={styles.timerMeta}>
+                    <View style={[styles.subTypePill, { backgroundColor: catMeta.accentSoft }]}>
+                      <Zap size={12} color={catMeta.accent} />
+                      <Text style={[styles.subTypeText, { color: catMeta.accent }]}>
+                        {activeRound.publicPayload.hintLabel.toUpperCase()}
+                      </Text>
                     </View>
-
-                    {/* Timer bar */}
-                    <View style={styles.timerTrack}>
-                      <View
-                        style={[
-                          styles.timerFill,
-                          { width: `${timerRatio * 100}%`, backgroundColor: timerColor },
-                        ]}
-                      />
-                    </View>
-
-                    {/* Difficulty pips */}
                     <View style={styles.diffRow}>
                       <Text style={styles.diffLabel}>TIER</Text>
                       {[1, 2, 3, 4, 5].map((lvl) => (
@@ -406,94 +380,165 @@ export default function MatchScreen() {
                         />
                       ))}
                     </View>
-
-                    {/* Flat crisp equation text */}
-                    <Text
-                      testID="question-prompt"
-                      style={[styles.promptText, isWide && styles.promptTextWide]}
-                    >
-                      {activeRound.publicPayload.prompt}
-                    </Text>
-
-                    {/* Input display slot */}
-                    <View style={styles.answerSlot}>
-                      <Text
-                        testID="answer-display"
-                        style={[
-                          styles.answerValue,
-                          !inputValue && { color: COLORS.textMuted },
-                        ]}
-                      >
-                        {inputValue || 'Type answer'}
+                    <View style={styles.timerReadout}>
+                      <Timer size={14} color={timerColor} />
+                      <Text style={[styles.timerText, { color: timerColor }]}>
+                        {(remainingMs / 1000).toFixed(1)}s
                       </Text>
                     </View>
                   </View>
-
-                  {/* Previous round feedback toast */}
-                  {lastOutcome ? (
+                  <View style={styles.timerTrack}>
                     <View
-                      testID="round-feedback"
                       style={[
-                        styles.feedbackBar,
-                        {
-                          borderColor: lastOutcome.isCorrect ? COLORS.emerald : COLORS.rose,
-                          backgroundColor: lastOutcome.isCorrect
-                            ? COLORS.emeraldSoft
-                            : COLORS.roseSoft,
-                        },
+                        styles.timerFill,
+                        { width: `${timerRatio * 100}%`, backgroundColor: timerColor },
                       ]}
-                    >
-                      {lastOutcome.isCorrect ? (
-                        <CheckCircle2 size={18} color={COLORS.emerald} />
-                      ) : (
-                        <XCircle size={18} color={COLORS.rose} />
-                      )}
-                      <View style={{ flex: 1 }}>
+                    />
+                  </View>
+                </View>
+
+                {/* Game-Specific Interactive View */}
+                {activeRound.publicPayload.kind === 'pulse-arithmetic' ? (
+                  <View style={[styles.arenaGrid, isWide && styles.arenaGridWide]}>
+                    <View style={styles.promptColumn}>
+                      <View style={styles.questionPlate}>
                         <Text
-                          style={[
-                            styles.feedbackTitle,
-                            { color: lastOutcome.isCorrect ? COLORS.emerald : COLORS.rose },
-                          ]}
+                          testID="question-prompt"
+                          style={[styles.promptText, isWide && styles.promptTextWide]}
                         >
-                          {lastOutcome.isCorrect
-                            ? `Correct! +${lastOutcome.pointsAwarded} pts (${(lastOutcome.reactionMs / 1000).toFixed(2)}s)`
-                            : `Answer: ${lastOutcome.correctAnswer}`}
+                          {activeRound.publicPayload.prompt}
                         </Text>
-                        {lastOutcome.botResult ? (
-                          <Text style={styles.feedbackSub}>
-                            Bot: {lastOutcome.botResult.isCorrect ? 'solved' : 'missed'} in{' '}
-                            {(lastOutcome.botResult.reactionMs / 1000).toFixed(1)}s (+
-                            {lastOutcome.botResult.pointsAwarded} pts)
+                        <View style={styles.answerSlot}>
+                          <Text
+                            testID="answer-display"
+                            style={[styles.answerValue, !inputValue && { color: COLORS.textMuted }]}
+                          >
+                            {inputValue || 'Type answer'}
                           </Text>
-                        ) : null}
+                        </View>
                       </View>
                     </View>
-                  ) : null}
-                </View>
+                    <View style={styles.keypadColumn}>
+                      <Keypad3D
+                        onDigit={handleDigit}
+                        onBackspace={() => setInputValue((p) => p.slice(0, -1))}
+                        onClear={() => setInputValue('')}
+                        onToggleSign={() =>
+                          setInputValue((p) => (p.startsWith('-') ? p.slice(1) : `-${p}`))
+                        }
+                        onSubmit={() => {
+                          const parsed = Number(inputValue);
+                          if (!inputValue.trim() || inputValue === '-' || !Number.isFinite(parsed)) {
+                            return;
+                          }
+                          submitAnswer(Math.round(parsed));
+                        }}
+                        allowNegative={activeRound.publicPayload.allowNegative}
+                        submitting={submitting}
+                        canSubmit={Boolean(inputValue.trim() && inputValue !== '-')}
+                      />
+                    </View>
+                  </View>
+                ) : null}
 
-                <View style={styles.keypadColumn}>
-                  <Keypad3D
-                    onDigit={handleDigit}
-                    onBackspace={handleBackspace}
-                    onClear={handleClear}
-                    onToggleSign={handleToggleSign}
-                    onSubmit={handleSubmit}
-                    allowNegative={activeRound.publicPayload.allowNegative}
+                {activeRound.publicPayload.kind === 'target-sum' ? (
+                  <TargetSumView
+                    payload={activeRound.publicPayload}
                     submitting={submitting}
-                    canSubmit={Boolean(inputValue.trim() && inputValue !== '-')}
+                    onSubmit={submitAnswer}
                   />
-                </View>
+                ) : null}
+                {activeRound.publicPayload.kind === 'grid-slide' ? (
+                  <GridSlideView
+                    payload={activeRound.publicPayload}
+                    submitting={submitting}
+                    onSubmit={submitAnswer}
+                  />
+                ) : null}
+                {activeRound.publicPayload.kind === 'path-link' ? (
+                  <PathLinkView
+                    payload={activeRound.publicPayload}
+                    submitting={submitting}
+                    onSubmit={submitAnswer}
+                  />
+                ) : null}
+                {activeRound.publicPayload.kind === 'echo-matrix' ? (
+                  <EchoMatrixView
+                    payload={activeRound.publicPayload}
+                    submitting={submitting}
+                    onSubmit={submitAnswer}
+                  />
+                ) : null}
+                {activeRound.publicPayload.kind === 'cipher-flash' ? (
+                  <CipherFlashView
+                    payload={activeRound.publicPayload}
+                    submitting={submitting}
+                    onSubmit={submitAnswer}
+                  />
+                ) : null}
+                {activeRound.publicPayload.kind === 'rule-breaker' ? (
+                  <RuleBreakerView
+                    payload={activeRound.publicPayload}
+                    submitting={submitting}
+                    onSubmit={submitAnswer}
+                  />
+                ) : null}
+                {activeRound.publicPayload.kind === 'balance-scale' ? (
+                  <BalanceScaleView
+                    payload={activeRound.publicPayload}
+                    submitting={submitting}
+                    onSubmit={submitAnswer}
+                  />
+                ) : null}
+
+                {lastOutcome ? (
+                  <View
+                    testID="round-feedback"
+                    style={[
+                      styles.feedbackBar,
+                      {
+                        borderColor: lastOutcome.isCorrect ? COLORS.emerald : COLORS.rose,
+                        backgroundColor: lastOutcome.isCorrect ? COLORS.emeraldSoft : COLORS.roseSoft,
+                      },
+                    ]}
+                  >
+                    {lastOutcome.isCorrect ? (
+                      <CheckCircle2 size={18} color={COLORS.emerald} />
+                    ) : (
+                      <XCircle size={18} color={COLORS.rose} />
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.feedbackTitle,
+                          { color: lastOutcome.isCorrect ? COLORS.emerald : COLORS.rose },
+                        ]}
+                      >
+                        {lastOutcome.isCorrect
+                          ? `Correct! +${lastOutcome.pointsAwarded} pts (${(lastOutcome.reactionMs / 1000).toFixed(2)}s)`
+                          : `Answer: ${lastOutcome.correctAnswer}`}
+                      </Text>
+                      {lastOutcome.botResult ? (
+                        <Text style={styles.feedbackSub}>
+                          Bot: {lastOutcome.botResult.isCorrect ? 'solved' : 'missed'} in{' '}
+                          {(lastOutcome.botResult.reactionMs / 1000).toFixed(1)}s (+
+                          {lastOutcome.botResult.pointsAwarded} pts)
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                ) : null}
               </View>
             ) : null}
 
-            {/* Stage 3: 3D Victory / Results Celebration + Full Review */}
+            {/* Stage 3: Results & Match Review */}
             {isCompleted ? (
               <View style={styles.resultsWrap}>
                 <View style={styles.victoryCard}>
                   <VictoryScene won={won} />
                   <Text testID="results-heading" style={styles.resultsTitle}>
                     {match.mode === 'PRACTICE'
-                      ? 'Session Complete'
+                      ? `${gameMeta?.name ?? 'Session'} Complete`
                       : isDraw
                         ? 'Dead Heat Draw!'
                         : won
@@ -554,7 +599,6 @@ export default function MatchScreen() {
                   </View>
                 </View>
 
-                {/* Match Review */}
                 <Pressable
                   onPress={() => setShowReviewList((s) => !s)}
                   style={styles.reviewHeader}
@@ -574,7 +618,7 @@ export default function MatchScreen() {
                     {match.history.map((item) => (
                       <View key={item.roundIndex} style={styles.reviewRow}>
                         <View style={styles.reviewTop}>
-                          <Text style={styles.reviewPrompt}>
+                          <Text style={[styles.reviewPrompt, { flex: 1 }]}>
                             #{item.roundIndex + 1} · {item.prompt}
                           </Text>
                           <Text
@@ -594,7 +638,7 @@ export default function MatchScreen() {
                               fontWeight: '800',
                             }}
                           >
-                            {item.submittedAnswer ?? 'Timeout'}
+                            {formatSubmitted(item.submittedAnswer)}
                           </Text>{' '}
                           · Correct:{' '}
                           <Text style={{ color: COLORS.textPrimary, fontWeight: '800' }}>
@@ -618,51 +662,14 @@ export default function MatchScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    gap: 14,
-  },
-  loadingText: {
-    color: COLORS.textSecondary,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  errHeading: {
-    color: COLORS.textPrimary,
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  errBody: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    textAlign: 'center',
-    maxWidth: 380,
-  },
-  errActions: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 8,
-  },
-  scroll: {
-    paddingHorizontal: SPACING.md,
-    paddingBottom: 42,
-    paddingTop: SPACING.sm,
-  },
-  container: {
-    width: '100%',
-    maxWidth: 960,
-    alignSelf: 'center',
-    gap: SPACING.md,
-  },
-  hudTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
+  loadingText: { color: COLORS.textSecondary, fontSize: 15, fontWeight: '700' },
+  errHeading: { color: COLORS.textPrimary, fontSize: 22, fontWeight: '900' },
+  errBody: { color: COLORS.textSecondary, fontSize: 14, textAlign: 'center', maxWidth: 380 },
+  errActions: { flexDirection: 'row', gap: 12, marginTop: 8 },
+  scroll: { paddingHorizontal: SPACING.md, paddingBottom: 42, paddingTop: SPACING.sm },
+  container: { width: '100%', maxWidth: 960, alignSelf: 'center', gap: SPACING.md },
+  hudTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -674,26 +681,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.surfaceBorderBright,
   },
-  backText: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  hudCenter: {
-    alignItems: 'center',
-  },
-  hudModeLabel: {
-    color: COLORS.cyan,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-  },
-  hudRoundLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
-    marginTop: 2,
-  },
+  backText: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '700' },
+  hudCenter: { alignItems: 'center', flex: 1 },
+  hudModeLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 1.2, textAlign: 'center' },
+  hudRoundLabel: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 2 },
   gfxToggle: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -705,10 +696,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.surfaceBorderBright,
   },
-  gfxText: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
+  gfxText: { fontSize: 12, fontWeight: '800' },
   scoreboard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -720,35 +708,12 @@ const styles = StyleSheet.create({
     borderColor: COLORS.surfaceBorder,
     backgroundColor: COLORS.surface,
   },
-  scoreSide: {
-    flex: 1,
-    gap: 2,
-  },
-  botNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  scoreName: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  scoreVal: {
-    fontSize: 28,
-    fontWeight: '900',
-    letterSpacing: -0.5,
-  },
-  streakMini: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  streakMiniText: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-  },
+  scoreSide: { flex: 1, gap: 2 },
+  botNameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  scoreName: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
+  scoreVal: { fontSize: 28, fontWeight: '900', letterSpacing: -0.5 },
+  streakMini: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  streakMiniText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700' },
   inlineErr: {
     padding: 10,
     borderRadius: RADII.md,
@@ -756,12 +721,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.rose,
     backgroundColor: COLORS.roseSoft,
   },
-  inlineErrText: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
+  inlineErrText: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '600', textAlign: 'center' },
   countdownWrap: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -771,92 +731,44 @@ const styles = StyleSheet.create({
     borderColor: COLORS.surfaceBorder,
     backgroundColor: '#0C1324',
   },
-  countdownHint: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 8,
+  countdownHint: { color: COLORS.textMuted, fontSize: 12, fontWeight: '600', marginTop: 8 },
+  activeStage: { gap: 14 },
+  timerStrip: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceBorder,
+    padding: 14,
+    gap: 10,
   },
-  arenaGrid: {
-    gap: 18,
-  },
-  arenaGridWide: {
+  timerMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  subTypePill: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
   },
-  promptColumn: {
-    flex: 1.15,
-    gap: 12,
-  },
-  keypadColumn: {
-    flex: 0.9,
-  },
+  subTypeText: { fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  diffRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  diffLabel: { color: COLORS.textMuted, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginRight: 2 },
+  diffPip: { width: 12, height: 5, borderRadius: 3, backgroundColor: '#22304D' },
+  timerReadout: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  timerText: { fontSize: 15, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  timerTrack: { height: 8, width: '100%', borderRadius: 4, backgroundColor: '#1B2740', overflow: 'hidden' },
+  timerFill: { height: '100%', borderRadius: 4 },
+  arenaGrid: { gap: 18 },
+  arenaGridWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  promptColumn: { flex: 1.15, gap: 12 },
+  keypadColumn: { flex: 0.9 },
   questionPlate: {
     backgroundColor: COLORS.questionPlate,
     borderRadius: RADII.xl,
     borderWidth: 1,
     borderColor: COLORS.questionBorder,
     padding: 24,
-    gap: 14,
-  },
-  plateMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  subTypePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.cyanSoft,
-  },
-  subTypeText: {
-    color: COLORS.cyan,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
-  timerReadout: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  timerText: {
-    fontSize: 15,
-    fontWeight: '900',
-    fontVariant: ['tabular-nums'],
-  },
-  timerTrack: {
-    height: 8,
-    width: '100%',
-    borderRadius: 4,
-    backgroundColor: '#1B2740',
-    overflow: 'hidden',
-  },
-  timerFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  diffRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  diffLabel: {
-    color: COLORS.textMuted,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
-    marginRight: 4,
-  },
-  diffPip: {
-    width: 14,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: '#22304D',
+    gap: 18,
   },
   promptText: {
     color: COLORS.textPrimary,
@@ -864,12 +776,9 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     textAlign: 'center',
     letterSpacing: -1,
-    paddingVertical: 18,
+    paddingVertical: 20,
   },
-  promptTextWide: {
-    fontSize: 56,
-    paddingVertical: 26,
-  },
+  promptTextWide: { fontSize: 56, paddingVertical: 28 },
   answerSlot: {
     backgroundColor: '#070B14',
     borderRadius: RADII.md,
@@ -879,13 +788,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     alignItems: 'center',
   },
-  answerValue: {
-    color: COLORS.cyan,
-    fontSize: 28,
-    fontWeight: '900',
-    fontVariant: ['tabular-nums'],
-    letterSpacing: 1,
-  },
+  answerValue: { color: COLORS.cyan, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'], letterSpacing: 1 },
   feedbackBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -894,18 +797,9 @@ const styles = StyleSheet.create({
     borderRadius: RADII.md,
     borderWidth: 1,
   },
-  feedbackTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  feedbackSub: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    marginTop: 2,
-  },
-  resultsWrap: {
-    gap: 16,
-  },
+  feedbackTitle: { fontSize: 14, fontWeight: '800' },
+  feedbackSub: { color: COLORS.textSecondary, fontSize: 12, marginTop: 2 },
+  resultsWrap: { gap: 16 },
   victoryCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADII.xl,
@@ -915,26 +809,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  resultsTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 30,
-    fontWeight: '900',
-    letterSpacing: -0.5,
-    textAlign: 'center',
-  },
-  resultsSubtitle: {
-    color: COLORS.textSecondary,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    width: '100%',
-    maxWidth: 620,
-    marginTop: 6,
-  },
+  resultsTitle: { color: COLORS.textPrimary, fontSize: 28, fontWeight: '900', letterSpacing: -0.5, textAlign: 'center' },
+  resultsSubtitle: { color: COLORS.textSecondary, fontSize: 15, fontWeight: '600' },
+  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, width: '100%', maxWidth: 620, marginTop: 6 },
   statTile: {
     flex: 1,
     minWidth: 120,
@@ -946,23 +823,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
-  statLabel: {
-    color: COLORS.textMuted,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
-  statVal: {
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  resultActions: {
-    flexDirection: 'row',
-    gap: 12,
-    width: '100%',
-    maxWidth: 460,
-    marginTop: 8,
-  },
+  statLabel: { color: COLORS.textMuted, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  statVal: { fontSize: 22, fontWeight: '900' },
+  resultActions: { flexDirection: 'row', gap: 12, width: '100%', maxWidth: 460, marginTop: 8 },
   reviewHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -973,14 +836,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.surfaceBorder,
   },
-  reviewTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  reviewList: {
-    gap: 8,
-  },
+  reviewTitle: { color: COLORS.textPrimary, fontSize: 16, fontWeight: '800' },
+  reviewList: { gap: 8 },
   reviewRow: {
     padding: 14,
     borderRadius: RADII.md,
@@ -989,27 +846,9 @@ const styles = StyleSheet.create({
     borderColor: COLORS.surfaceBorder,
     gap: 4,
   },
-  reviewTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  reviewPrompt: {
-    color: COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  reviewPts: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  reviewAnswerLine: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-  },
-  reviewExplanation: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    marginTop: 2,
-  },
+  reviewTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  reviewPrompt: { color: COLORS.textPrimary, fontSize: 15, fontWeight: '800' },
+  reviewPts: { fontSize: 13, fontWeight: '800', flexShrink: 0 },
+  reviewAnswerLine: { color: COLORS.textSecondary, fontSize: 13 },
+  reviewExplanation: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
 });

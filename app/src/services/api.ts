@@ -1,15 +1,22 @@
 import type {
   BotDifficulty,
   GameDefinition,
+  GameId,
   MatchSummary,
   RoundOutcome,
-  StartPulseMatchInput,
+  StartMatchInput,
+  SubmittedAnswerValue,
 } from '@numera/shared';
 import { Platform } from 'react-native';
 
+declare const process: {
+  env: {
+    EXPO_PUBLIC_API_URL?: string;
+  };
+};
+
 function resolveBaseUrl(): string {
-  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
-  const fromEnv = proc?.env?.EXPO_PUBLIC_API_URL;
+  const fromEnv = process.env.EXPO_PUBLIC_API_URL;
   if (fromEnv && fromEnv.trim()) {
     return fromEnv.replace(/\/+$/, '');
   }
@@ -20,7 +27,9 @@ function resolveBaseUrl(): string {
 }
 
 const API_BASE = resolveBaseUrl();
-const HEALTH_URL = API_BASE.replace(/\/api\/v1$/, '/health');
+const HEALTH_URL = API_BASE.endsWith('/api/v1')
+  ? `${API_BASE.slice(0, -'/api/v1'.length)}/health`
+  : '/health';
 
 export interface HealthResponse {
   status: 'ok' | 'degraded';
@@ -31,6 +40,8 @@ export interface HealthResponse {
 
 export interface RecentMatchRow {
   matchId: string;
+  gameId: GameId;
+  category: string;
   mode: string;
   botDifficulty: BotDifficulty | null;
   status: string;
@@ -93,16 +104,16 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 export const api = {
   getHealth: () => requestJson<HealthResponse>(HEALTH_URL),
   getGames: () => requestJson<{ games: GameDefinition[] }>(`${API_BASE}/games`),
-  listMatches: (limit = 8) =>
+  listMatches: (limit = 10) =>
     requestJson<{ matches: RecentMatchRow[] }>(`${API_BASE}/matches?limit=${limit}`),
-  startPulseMatch: (input: StartPulseMatchInput) =>
-    requestJson<{ match: MatchSummary }>(`${API_BASE}/matches/pulse`, {
+  startMatch: (input: StartMatchInput) =>
+    requestJson<{ match: MatchSummary }>(`${API_BASE}/matches`, {
       method: 'POST',
       body: JSON.stringify(input),
     }),
   getMatch: (matchId: string) =>
     requestJson<{ match: MatchSummary }>(`${API_BASE}/matches/${matchId}`),
-  submitRound: (matchId: string, roundIndex: number, answer: number | null) =>
+  submitRound: (matchId: string, roundIndex: number, answer: SubmittedAnswerValue) =>
     requestJson<{ outcome: RoundOutcome; match: MatchSummary }>(
       `${API_BASE}/matches/${matchId}/submit`,
       {

@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import helmet from 'helmet';
 import {
   GAME_CATALOG,
+  startMatchSchema,
   startPulseMatchSchema,
   submitRoundAnswerSchema,
 } from '@numera/shared';
@@ -12,6 +13,7 @@ import { prisma } from './config/prisma.js';
 import { ensureRedisConnected, redis } from './config/redis.js';
 import {
   MatchServiceError,
+  createMatch,
   createPulseMatch,
   getPulseMatch,
   getPulseMatchReview,
@@ -77,6 +79,16 @@ export function createApp() {
       const limit = Number(req.query.limit ?? 12);
       const matches = await listRecentMatches(Number.isFinite(limit) ? limit : 12);
       res.json({ matches });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/v1/matches', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const input = startMatchSchema.parse(req.body ?? {});
+      const match = await createMatch(input);
+      res.status(201).json({ match });
     } catch (err) {
       next(err);
     }

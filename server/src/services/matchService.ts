@@ -1,27 +1,26 @@
 import { Prisma } from '@prisma/client';
 import {
-  PULSE_ARITHMETIC_DEFAULTS,
   assertNoAnswerLeak,
   calculateMatchXp,
+  getGameById,
   scoreRound,
   type BotDifficulty,
+  type GameId,
   type MatchSummary,
   type PlayerSummary,
-  type PulseArithmeticPublicPayload,
-  type PulseArithmeticSecret,
+  type PrivateRoundSecret,
+  type PublicRoundPayload,
   type RoundOutcome,
   type RoundView,
-  type StartPulseMatchInput,
+  type StartMatchInput,
   type SubmitRoundAnswerInput,
+  type SubmittedAnswerValue,
 } from '@numera/shared';
 import crypto from 'node:crypto';
 import { prisma } from '../config/prisma.js';
 import { getBotProfile, simulateBotRound } from '../games/bot.js';
-import {
-  adaptDifficulty,
-  generatePulseArithmeticRound,
-  validatePulseArithmeticAnswer,
-} from '../games/pulseArithmetic.js';
+import { generateGameRound, getPublicPromptLabel, validateGameAnswer } from '../games/engine.js';
+import { adaptDifficulty } from '../games/pulseArithmetic.js';
 
 export class MatchServiceError extends Error {
   constructor(
@@ -69,8 +68,8 @@ function buildRoundView(
   },
   totalRounds: number
 ): RoundView {
-  const publicPayload = round.publicPayload as unknown as PulseArithmeticPublicPayload;
-  // Defense-in-depth invariant check: never allow answer leakage to clients.
+  const publicPayload = round.publicPayload as unknown as PublicRoundPayload;
+  // Defense-in-depth invariant: never allow answer keys to leak to clients.
   assertNoAnswerLeak(publicPayload);
   const startedAt = round.startedAt ?? new Date();
   const expiresAt = round.expiresAt ?? new Date(startedAt.getTime() + round.durationMs);
@@ -110,20 +109,17 @@ function buildHistory(
     if (!humanSub) continue;
 
     const botSub = botId ? r.submissions.find((s) => s.participantId === botId) : undefined;
-    if (botSub) {
-      runningBotScore += botSub.pointsAwarded;
-    }
+    if (botSub) runningBotScore += botSub.pointsAwarded;
 
-    const pub = r.publicPayload as unknown as PulseArithmeticPublicPayload;
-    const sec = r.secretAnswer as unknown as PulseArithmeticSecret;
-    const submittedRaw = humanSub.answer as { value?: number | null } | null;
+    const pub = r.publicPayload as unknown as PublicRoundPayload;
+    const sec = r.secretAnswer as unknown as PrivateRoundSecret & { displayAnswer?: string };
+    const submittedRaw = humanSub.answer as { value?: SubmittedAnswerValue } | null;
 
     outcomes.push({
       roundIndex: r.roundIndex,
-      prompt: pub.prompt,
-      submittedAnswer:
-        submittedRaw && typeof submittedRaw.value === 'number' ? submittedRaw.value : null,
-      correctAnswer: sec.answer,
+      prompt: getPublicPromptLabel(pub),
+      submittedAnswer: submittedRaw?.value ?? null,
+      correctAnswer: sec.displayAnswer ?? String(sec.answer),
       explanation: sec.explanation,
       isCorrect: humanSub.isCorrect,
       reactionMs: humanSub.reactionMs,
@@ -131,7 +127,7 @@ function buildHistory(
       streakAfter: humanSub.streakAfter,
       botResult: botSub
         ? {
-            answer: ((botSub.answer as { value?: number } | null)?.value ?? 0) as number,
+            answer: String(((botSub.answer as { value?: unknown } | null)?.value ?? '—')),
             isCorrect: botSub.isCorrect,
             reactionMs: botSub.reactionMs,
             pointsAwarded: botSub.pointsAwarded,
@@ -198,7 +194,7 @@ function formatMatchSummary(match: {
 
   return {
     matchId: match.id,
-    gameId: match.gameId as MatchSummary['gameId'],
+    gameId: match.gameId as GameId,
     category: match.category as MatchSummary['category'],
     mode: match.mode as MatchSummary['mode'],
     botDifficulty: match.botDifficulty,
@@ -216,13 +212,20 @@ function formatMatchSummary(match: {
   };
 }
 
-export async function createPulseMatch(input: StartPulseMatchInput): Promise<MatchSummary> {
+export async function createMatch(input: StartMatchInput): Promise<MatchSummary> {
+  const game = getGameById(input.gameId);
+  if (!game) {
+    throw new MatchServiceError(400, 'UNKNOWN_GAME', `Unknown game: ${input.gameId}`);
+  }
+
   const seed = crypto.randomBytes(16).toString('hex');
-  const durationMs = PULSE_ARITHMETIC_DEFAULTS.roundDurationMs;
+  const durationMs = game.roundDurationMs;
+  const totalRounds = input.totalRounds ?? game.defaultRounds;
   const now = new Date();
   const botDifficulty: BotDifficulty | null = input.mode === 'BOT' ? input.botDifficulty : null;
 
-  const firstRound = generatePulseArithmeticRound({
+  const firstRound = generateGameRound({
+    gameId: game.id,
     seed,
     roundIndex: 0,
     difficulty: input.startDifficulty,
@@ -230,7 +233,7 @@ export async function createPulseMatch(input: StartPulseMatchInput): Promise<Mat
 
   const participantsData: Prisma.MatchParticipantCreateWithoutMatchInput[] = [
     {
-      displayName: input.playerName?.trim() || 'Player',
+      displayName: input.playerName?.trim() || 'Arena Pilot',
       avatarId: 'prism-cyan',
       isBot: false,
     },
@@ -247,13 +250,13 @@ export async function createPulseMatch(input: StartPulseMatchInput): Promise<Mat
 
   const created = await prisma.match.create({
     data: {
-      gameId: 'pulse-arithmetic',
-      category: 'MATH',
+      gameId: game.id,
+      category: game.category,
       mode: input.mode,
       botDifficulty,
       status: 'ACTIVE',
       seed,
-      totalRounds: input.totalRounds,
+      totalRounds,
       currentRoundIndex: 0,
       startDifficulty: input.startDifficulty,
       startedAt: now,
@@ -279,7 +282,7 @@ export async function createPulseMatch(input: StartPulseMatchInput): Promise<Mat
   return formatMatchSummary(created);
 }
 
-export async function getPulseMatch(matchId: string): Promise<MatchSummary> {
+export async function getMatch(matchId: string): Promise<MatchSummary> {
   const match = await prisma.match.findUnique({
     where: { id: matchId },
     include: {
@@ -295,7 +298,7 @@ export async function getPulseMatch(matchId: string): Promise<MatchSummary> {
   return formatMatchSummary(match);
 }
 
-export async function submitPulseRound(
+export async function submitMatchRound(
   matchId: string,
   input: SubmitRoundAnswerInput
 ): Promise<{
@@ -335,18 +338,19 @@ export async function submitPulseRound(
   }
   const bot = match.participants.find((p) => p.isBot) ?? null;
 
-  const existingSub = round.submissions.find((s) => s.participantId === human.id);
-  if (existingSub) {
+  if (round.submissions.some((s) => s.participantId === human.id)) {
     throw new MatchServiceError(409, 'DUPLICATE_SUBMISSION', 'Round already submitted.');
   }
 
   const now = new Date();
   const startedAt = round.startedAt ?? now;
   const serverReactionMs = Math.max(0, Math.min(round.durationMs, now.getTime() - startedAt.getTime()));
-  const timedOut = now.getTime() > startedAt.getTime() + round.durationMs + 750;
+  // Allow generous network/memorize cushion on timeout check
+  const timedOut = now.getTime() > startedAt.getTime() + round.durationMs + 4500;
 
-  const secret = round.secretAnswer as unknown as PulseArithmeticSecret;
-  const isCorrect = !timedOut && validatePulseArithmeticAnswer(secret, input.answer);
+  const publicPayload = round.publicPayload as unknown as PublicRoundPayload;
+  const secret = round.secretAnswer as unknown as PrivateRoundSecret;
+  const isCorrect = !timedOut && validateGameAnswer(publicPayload, secret, input.answer);
 
   const scored = scoreRound({
     isCorrect,
@@ -369,6 +373,7 @@ export async function submitPulseRound(
         })
       : null;
 
+  const game = getGameById(match.gameId);
   const nextRoundIndex = match.currentRoundIndex + 1;
   const isFinalRound = nextRoundIndex >= match.totalRounds;
 
@@ -384,7 +389,7 @@ export async function submitPulseRound(
     if (bot) {
       if (nextHumanScore > nextBotScore) winnerId = human.id;
       else if (nextBotScore > nextHumanScore) winnerId = bot.id;
-      else winnerId = null; // Draw
+      else winnerId = null;
     } else {
       winnerId = human.id;
     }
@@ -402,7 +407,7 @@ export async function submitPulseRound(
       data: {
         roundId: round.id,
         participantId: human.id,
-        answer: { value: input.answer },
+        answer: { value: input.answer } as Prisma.InputJsonValue,
         isCorrect,
         reactionMs: timedOut ? round.durationMs : serverReactionMs,
         pointsAwarded: scored.pointsAwarded,
@@ -427,7 +432,7 @@ export async function submitPulseRound(
         data: {
           roundId: round.id,
           participantId: bot.id,
-          answer: { value: botOutcome.answer },
+          answer: { value: botOutcome.displayAnswer },
           isCorrect: botOutcome.isCorrect,
           reactionMs: botOutcome.reactionMs,
           pointsAwarded: botOutcome.pointsAwarded,
@@ -461,22 +466,24 @@ export async function submitPulseRound(
       });
     } else {
       const nextDiff = adaptDifficulty(round.difficulty, scored.streakAfter, isCorrect);
-      const nextGen = generatePulseArithmeticRound({
+      const nextGen = generateGameRound({
+        gameId: match.gameId as GameId,
         seed: match.seed,
         roundIndex: nextRoundIndex,
         difficulty: nextDiff,
       });
+      const durationMs = game?.roundDurationMs ?? round.durationMs;
 
       await tx.matchRound.create({
         data: {
           matchId: match.id,
           roundIndex: nextRoundIndex,
           difficulty: nextGen.difficulty,
-          durationMs: PULSE_ARITHMETIC_DEFAULTS.roundDurationMs,
+          durationMs,
           publicPayload: nextGen.publicPayload as unknown as Prisma.InputJsonValue,
           secretAnswer: nextGen.secret as unknown as Prisma.InputJsonValue,
           startedAt: now,
-          expiresAt: new Date(now.getTime() + PULSE_ARITHMETIC_DEFAULTS.roundDurationMs),
+          expiresAt: new Date(now.getTime() + durationMs),
         },
       });
 
@@ -487,13 +494,13 @@ export async function submitPulseRound(
     }
   });
 
-  const updated = await getPulseMatch(match.id);
+  const updated = await getMatch(match.id);
   const outcome = updated.history[updated.history.length - 1];
   return { outcome, match: updated };
 }
 
-export async function getPulseMatchReview(matchId: string): Promise<MatchSummary> {
-  const match = await getPulseMatch(matchId);
+export async function getMatchReview(matchId: string): Promise<MatchSummary> {
+  const match = await getMatch(matchId);
   if (match.status === 'ACTIVE') {
     throw new MatchServiceError(
       403,
@@ -507,6 +514,8 @@ export async function getPulseMatchReview(matchId: string): Promise<MatchSummary
 export async function listRecentMatches(limit = 12): Promise<
   Array<{
     matchId: string;
+    gameId: string;
+    category: string;
     mode: string;
     botDifficulty: BotDifficulty | null;
     status: string;
@@ -530,6 +539,8 @@ export async function listRecentMatches(limit = 12): Promise<
     const bot = m.participants.find((p) => p.isBot) ?? null;
     return {
       matchId: m.id,
+      gameId: m.gameId,
+      category: m.category,
       mode: m.mode,
       botDifficulty: m.botDifficulty,
       status: m.status,
@@ -543,3 +554,10 @@ export async function listRecentMatches(limit = 12): Promise<
     };
   });
 }
+
+// Backwards-compatible aliases
+export const createPulseMatch = (input: Omit<StartMatchInput, 'gameId'>) =>
+  createMatch({ ...input, gameId: 'pulse-arithmetic' });
+export const getPulseMatch = getMatch;
+export const submitPulseRound = submitMatchRound;
+export const getPulseMatchReview = getMatchReview;

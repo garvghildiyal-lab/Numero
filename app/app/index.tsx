@@ -1,9 +1,11 @@
 import {
   CATEGORY_META,
   GAME_CATALOG,
+  getGameById,
   type BotDifficulty,
   type GameCategory,
   type GameDefinition,
+  type GameId,
 } from '@numera/shared';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -14,7 +16,6 @@ import {
   Cpu,
   Flame,
   Grid2x2,
-  Lock,
   Play,
   RefreshCw,
   ShieldCheck,
@@ -22,13 +23,11 @@ import {
   Volume2,
   VolumeX,
   WifiOff,
-  X,
   Zap,
 } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -44,9 +43,22 @@ import { api, type HealthResponse, type RecentMatchRow } from '../src/services/a
 import { useSettingsStore } from '../src/store/settings';
 import { MascotNume } from '../src/three/MascotNume';
 
-const CATEGORY_ORDER: GameCategory[] = ['MATH', 'PUZZLE', 'MEMORY', 'LOGIC'];
+const SECTION_ORDER: Array<{ key: GameCategory; title: string }> = [
+  { key: 'MATH', title: 'Maths' },
+  { key: 'PUZZLE', title: 'Puzzle' },
+  { key: 'MEMORY', title: 'Memory' },
+  { key: 'LOGIC', title: 'Logic' },
+];
 
-function CategoryIcon({ category, color, size = 18 }: { category: GameCategory; color: string; size?: number }) {
+function CategoryIcon({
+  category,
+  color,
+  size = 18,
+}: {
+  category: GameCategory;
+  color: string;
+  size?: number;
+}) {
   if (category === 'MATH') return <Zap size={size} color={color} />;
   if (category === 'PUZZLE') return <Grid2x2 size={size} color={color} />;
   if (category === 'MEMORY') return <Brain size={size} color={color} />;
@@ -66,16 +78,14 @@ export default function HomeScreen() {
 
   const [mode, setMode] = useState<'PRACTICE' | 'BOT'>('BOT');
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('TACTICIAN');
-  const [rounds, setRounds] = useState<5 | 8 | 12>(8);
   const [activeCategory, setActiveCategory] = useState<GameCategory | 'ALL'>('ALL');
-  const [starting, setStarting] = useState(false);
+  const [startingGameId, setStartingGameId] = useState<GameId | null>(null);
 
   const [games, setGames] = useState<GameDefinition[]>([...GAME_CATALOG]);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [recentMatches, setRecentMatches] = useState<RecentMatchRow[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [dataError, setDataError] = useState<string | null>(null);
-  const [previewGame, setPreviewGame] = useState<GameDefinition | null>(null);
 
   const loadArenaData = useCallback(async () => {
     setLoadingData(true);
@@ -84,7 +94,7 @@ export default function HomeScreen() {
       const [healthRes, gamesRes, matchesRes] = await Promise.all([
         api.getHealth(),
         api.getGames(),
-        api.listMatches(6),
+        api.listMatches(8),
       ]);
       setHealth(healthRes);
       setGames(gamesRes.games);
@@ -103,14 +113,14 @@ export default function HomeScreen() {
     }, [loadArenaData])
   );
 
-  const startMatch = async () => {
-    setStarting(true);
+  const launchGame = async (gameId: GameId) => {
+    setStartingGameId(gameId);
     setDataError(null);
     try {
-      const res = await api.startPulseMatch({
+      const res = await api.startMatch({
+        gameId,
         mode,
         botDifficulty,
-        totalRounds: rounds,
         startDifficulty: 2,
         playerName,
       });
@@ -121,12 +131,14 @@ export default function HomeScreen() {
     } catch (err) {
       setDataError(err instanceof Error ? err.message : 'Could not start match.');
     } finally {
-      setStarting(false);
+      setStartingGameId(null);
     }
   };
 
-  const filteredGames =
-    activeCategory === 'ALL' ? games : games.filter((g) => g.category === activeCategory);
+  const visibleSections =
+    activeCategory === 'ALL'
+      ? SECTION_ORDER
+      : SECTION_ORDER.filter((s) => s.key === activeCategory);
 
   const openMatchReview = (matchId: string) => {
     router.push({
@@ -153,12 +165,11 @@ export default function HomeScreen() {
                 </View>
                 <View>
                   <Text style={styles.brandTitle}>NUMERA</Text>
-                  <Text style={styles.brandSub}>M1 · NEON ARENA</Text>
+                  <Text style={styles.brandSub}>MATHS · PUZZLE · MEMORY · LOGIC</Text>
                 </View>
               </View>
 
               <View style={styles.topActions}>
-                {/* Server status indicator */}
                 <View
                   style={[
                     styles.statusPill,
@@ -241,17 +252,17 @@ export default function HomeScreen() {
                   <View style={styles.eyebrow}>
                     <ShieldCheck size={14} color={COLORS.cyan} />
                     <Text style={styles.eyebrowText}>
-                      SERVER-AUTHORITATIVE · ZERO ANSWER LEAKS
+                      4 SECTIONS · 8 PLAYABLE GAMES · SERVER-VERIFIED
                     </Text>
                   </View>
 
                   <Text style={[styles.heroHeading, isWide && styles.heroHeadingWide]}>
-                    Think sharper.{'\n'}
+                    Pick your arena.{'\n'}
                     <Text style={{ color: COLORS.cyan }}>Outpace the pulse.</Text>
                   </Text>
                   <Text style={styles.heroCopy}>
-                    Train mental speed in Pulse Arithmetic on tactile 3D keycaps, battle adaptive
-                    bot rivals, and inspect every reaction in post-match review.
+                    Battle in dedicated Maths, Puzzle, Memory, and Logic sections — every game
+                    plays true to its category with adaptive bots and full post-match review.
                   </Text>
 
                   {/* Mode Switcher */}
@@ -298,89 +309,58 @@ export default function HomeScreen() {
                       </Pressable>
                     </View>
 
-                    {/* Rounds & Bot Difficulty */}
-                    <View style={styles.pillOptionsRow}>
-                      {mode === 'BOT' ? (
-                        <View style={styles.optionGroup}>
-                          {(['ROOKIE', 'TACTICIAN', 'ACE'] as BotDifficulty[]).map((diff) => {
-                            const active = botDifficulty === diff;
-                            return (
-                              <Pressable
-                                key={diff}
-                                testID={`bot-${diff.toLowerCase()}`}
-                                onPress={() => setBotDifficulty(diff)}
-                                style={[
-                                  styles.miniPill,
-                                  active && {
-                                    backgroundColor: COLORS.violetSoft,
-                                    borderColor: COLORS.violet,
-                                  },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.miniPillText,
-                                    active && { color: COLORS.violet },
-                                  ]}
-                                >
-                                  {diff[0] + diff.slice(1).toLowerCase()}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      ) : null}
-
+                    {mode === 'BOT' ? (
                       <View style={styles.optionGroup}>
-                        {([5, 8, 12] as const).map((r) => {
-                          const active = rounds === r;
+                        {(['ROOKIE', 'TACTICIAN', 'ACE'] as BotDifficulty[]).map((diff) => {
+                          const active = botDifficulty === diff;
                           return (
                             <Pressable
-                              key={r}
-                              testID={`rounds-${r}`}
-                              onPress={() => setRounds(r)}
+                              key={diff}
+                              testID={`bot-${diff.toLowerCase()}`}
+                              onPress={() => setBotDifficulty(diff)}
                               style={[
                                 styles.miniPill,
                                 active && {
-                                  backgroundColor: COLORS.cyanSoft,
-                                  borderColor: COLORS.cyan,
+                                  backgroundColor: COLORS.violetSoft,
+                                  borderColor: COLORS.violet,
                                 },
                               ]}
                             >
                               <Text
                                 style={[
                                   styles.miniPillText,
-                                  active && { color: COLORS.cyan },
+                                  active && { color: COLORS.violet },
                                 ]}
                               >
-                                {r} Qs
+                                {diff[0] + diff.slice(1).toLowerCase()}
                               </Text>
                             </Pressable>
                           );
                         })}
                       </View>
-                    </View>
+                    ) : null}
                   </View>
 
                   <View style={styles.ctaRow}>
                     <Button3D
                       testID="play-pulse-cta"
-                      label={mode === 'BOT' ? 'START BOT DUEL' : 'START PRACTICE'}
-                      sublabel={`Pulse Arithmetic · ${rounds} rounds`}
+                      label={mode === 'BOT' ? 'QUICK DUEL · MATHS' : 'QUICK PRACTICE · MATHS'}
+                      sublabel="Pulse Arithmetic · 6 rounds"
                       icon={<Play size={18} color="#05202A" fill="#05202A" />}
                       variant="cyan"
                       size="lg"
                       depth={6}
-                      loading={starting}
-                      onPress={startMatch}
-                      style={{ flex: 1, maxWidth: 320 }}
+                      loading={startingGameId === 'pulse-arithmetic'}
+                      disabled={startingGameId !== null}
+                      onPress={() => launchGame('pulse-arithmetic')}
+                      style={{ flex: 1, maxWidth: 340 }}
                     />
                   </View>
                 </View>
 
                 <View style={styles.heroRight}>
                   <View style={styles.mascotPedestal}>
-                    <MascotNume size={isWide ? 220 : 168} mood={mode === 'BOT' ? 'streak' : 'idle'} />
+                    <MascotNume size={isWide ? 210 : 160} mood={mode === 'BOT' ? 'streak' : 'idle'} />
                     <View style={styles.mascotCaption}>
                       <Text style={styles.mascotName}>NUME</Text>
                       <Text style={styles.mascotMode}>
@@ -392,16 +372,7 @@ export default function HomeScreen() {
               </View>
             </TiltCard>
 
-            {/* Category Filter & Game Roster */}
-            <View style={styles.sectionHeader}>
-              <View>
-                <Text style={styles.sectionTitle}>Arena Categories</Text>
-                <Text style={styles.sectionSubtitle}>
-                  8 original games across 4 brain domains · Pulse Arithmetic live now
-                </Text>
-              </View>
-            </View>
-
+            {/* Quick Section Filter Chips */}
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -423,16 +394,17 @@ export default function HomeScreen() {
                     activeCategory === 'ALL' && { color: COLORS.cyan },
                   ]}
                 >
-                  All (8)
+                  All Sections ({games.length})
                 </Text>
               </Pressable>
-              {CATEGORY_ORDER.map((cat) => {
-                const meta = CATEGORY_META[cat];
-                const active = activeCategory === cat;
+              {SECTION_ORDER.map((sec) => {
+                const meta = CATEGORY_META[sec.key];
+                const active = activeCategory === sec.key;
                 return (
                   <Pressable
-                    key={cat}
-                    onPress={() => setActiveCategory(cat)}
+                    key={sec.key}
+                    testID={`filter-${sec.key.toLowerCase()}`}
+                    onPress={() => setActiveCategory(sec.key)}
                     style={[
                       styles.filterChip,
                       active && {
@@ -441,85 +413,124 @@ export default function HomeScreen() {
                       },
                     ]}
                   >
-                    <CategoryIcon category={cat} color={active ? meta.accent : COLORS.textSecondary} size={14} />
+                    <CategoryIcon
+                      category={sec.key}
+                      color={active ? meta.accent : COLORS.textSecondary}
+                      size={14}
+                    />
                     <Text
                       style={[
                         styles.filterChipText,
                         active && { color: meta.accent },
                       ]}
                     >
-                      {meta.label}
+                      {sec.title}
                     </Text>
                   </Pressable>
                 );
               })}
             </ScrollView>
 
-            <View style={styles.gameGrid}>
-              {filteredGames.map((game) => {
-                const meta = CATEGORY_META[game.category];
-                const isLive = game.playableInMilestone === 'M1';
+            {/* Dedicated Category Sections: Maths, Puzzle, Memory, Logic */}
+            <View style={styles.sectionsStack}>
+              {visibleSections.map((sec) => {
+                const meta = CATEGORY_META[sec.key];
+                const sectionGames = games.filter((g) => g.category === sec.key);
                 return (
                   <View
-                    key={game.id}
-                    style={[styles.gameCardCell, { width: isWide ? '48.8%' : '100%' }]}
+                    key={sec.key}
+                    testID={`section-${sec.key.toLowerCase()}`}
+                    style={[
+                      styles.categorySection,
+                      { borderColor: `${meta.accent}33` },
+                    ]}
                   >
-                    <TiltCard
-                      testID={`game-card-${game.id}`}
-                      accent={meta.accent}
-                      onPress={() => (isLive ? startMatch() : setPreviewGame(game))}
-                      style={styles.gameCard}
-                    >
-                      <View style={styles.gameCardTop}>
+                    <View style={styles.catSectionHeader}>
+                      <View style={styles.catSectionLeft}>
                         <View
                           style={[
-                            styles.catBadge,
-                            { backgroundColor: meta.accentSoft, borderColor: meta.accent },
+                            styles.catIconTile,
+                            {
+                              backgroundColor: meta.accentSoft,
+                              borderColor: meta.accent,
+                            },
                           ]}
                         >
-                          <CategoryIcon category={game.category} color={meta.accent} size={13} />
-                          <Text style={[styles.catBadgeText, { color: meta.accent }]}>
-                            {meta.label.toUpperCase()}
-                          </Text>
+                          <CategoryIcon category={sec.key} color={meta.accent} size={20} />
                         </View>
+                        <View style={styles.sectionHeaderText}>
+                          <Text style={[styles.catSectionTitle, { color: meta.accent }]}>
+                            {sec.title} Section
+                          </Text>
+                          <Text style={styles.catSectionTagline}>{meta.tagline}</Text>
+                        </View>
+                      </View>
+                      <View
+                        style={[
+                          styles.sectionCountPill,
+                          { borderColor: `${meta.accent}55`, backgroundColor: meta.accentSoft },
+                        ]}
+                      >
+                        <Text style={[styles.sectionCountText, { color: meta.accent }]}>
+                          {sectionGames.length} Games
+                        </Text>
+                      </View>
+                    </View>
 
-                        <View
-                          style={[
-                            styles.milestoneBadge,
-                            isLive
-                              ? { backgroundColor: COLORS.emeraldSoft, borderColor: COLORS.emerald }
-                              : { backgroundColor: '#192236', borderColor: COLORS.surfaceBorderBright },
-                          ]}
-                        >
-                          {isLive ? (
-                            <CheckCircle2 size={12} color={COLORS.emerald} />
-                          ) : (
-                            <Lock size={11} color={COLORS.textMuted} />
-                          )}
-                          <Text
-                            style={[
-                              styles.milestoneText,
-                              { color: isLive ? COLORS.emerald : COLORS.textMuted },
-                            ]}
+                    <View style={styles.gameGrid}>
+                      {sectionGames.map((game) => {
+                        const isLaunching = startingGameId === game.id;
+                        return (
+                          <View
+                            key={game.id}
+                            style={[styles.gameCardCell, { width: isWide ? '48.8%' : '100%' }]}
                           >
-                            {isLive ? 'PLAYABLE' : game.playableInMilestone}
-                          </Text>
-                        </View>
-                      </View>
+                            <TiltCard
+                              testID={`game-card-${game.id}`}
+                              accent={meta.accent}
+                              onPress={() => launchGame(game.id)}
+                              style={styles.gameCard}
+                            >
+                              <View style={styles.gameCardTop}>
+                                <View
+                                  style={[
+                                    styles.catBadge,
+                                    { backgroundColor: meta.accentSoft, borderColor: meta.accent },
+                                  ]}
+                                >
+                                  <CategoryIcon
+                                    category={game.category}
+                                    color={meta.accent}
+                                    size={12}
+                                  />
+                                  <Text style={[styles.catBadgeText, { color: meta.accent }]}>
+                                    {sec.title.toUpperCase()}
+                                  </Text>
+                                </View>
 
-                      <Text style={styles.gameName}>{game.name}</Text>
-                      <Text style={styles.gameDesc}>{game.shortDesc}</Text>
+                                <View style={styles.liveBadge}>
+                                  <CheckCircle2 size={12} color={COLORS.emerald} />
+                                  <Text style={styles.liveBadgeText}>PLAY</Text>
+                                </View>
+                              </View>
 
-                      <View style={styles.gameFooter}>
-                        <Text style={styles.gameMeta}>
-                          {game.difficultyLabel} · {game.defaultRounds} rounds ·{' '}
-                          {Math.round(game.roundDurationMs / 1000)}s
-                        </Text>
-                        <Text style={[styles.gameAction, { color: isLive ? meta.accent : COLORS.textSecondary }]}>
-                          {isLive ? 'Play →' : 'Preview →'}
-                        </Text>
-                      </View>
-                    </TiltCard>
+                              <Text style={styles.gameName}>{game.name}</Text>
+                              <Text style={styles.gameDesc}>{game.shortDesc}</Text>
+
+                              <View style={styles.gameFooter}>
+                                <Text style={styles.gameMeta}>
+                                  {game.defaultRounds} rounds ·{' '}
+                                  {Math.round(game.roundDurationMs / 1000)}s/round
+                                </Text>
+                                <Text style={[styles.gameAction, { color: meta.accent }]}>
+                                  {isLaunching ? 'Starting...' : `Play ${sec.title} →`}
+                                </Text>
+                              </View>
+                            </TiltCard>
+                          </View>
+                        );
+                      })}
+                    </View>
                   </View>
                 );
               })}
@@ -548,122 +559,87 @@ export default function HomeScreen() {
               <View style={styles.stateBox}>
                 <Text style={styles.stateTitle}>No matches played yet</Text>
                 <Text style={styles.stateText}>
-                  Launch Pulse Arithmetic above to record your first arena score and review.
+                  Pick any Maths, Puzzle, Memory, or Logic game above to record your first score.
                 </Text>
               </View>
             ) : (
               <View style={styles.historyList}>
-                {recentMatches.map((m) => (
-                  <Pressable
-                    key={m.matchId}
-                    onPress={() =>
-                      m.status === 'COMPLETED'
-                        ? openMatchReview(m.matchId)
-                        : router.push({ pathname: '/match', params: { matchId: m.matchId } })
-                    }
-                    style={styles.historyRow}
-                  >
-                    <View style={styles.historyLeft}>
-                      <View
-                        style={[
-                          styles.resultPill,
-                          {
-                            backgroundColor:
-                              m.status !== 'COMPLETED'
-                                ? COLORS.cyanSoft
-                                : m.won
-                                  ? COLORS.emeraldSoft
-                                  : COLORS.roseSoft,
-                          },
-                        ]}
-                      >
-                        <Text
+                {recentMatches.map((m) => {
+                  const gameMeta = getGameById(m.gameId);
+                  return (
+                    <Pressable
+                      key={m.matchId}
+                      onPress={() =>
+                        m.status === 'COMPLETED'
+                          ? openMatchReview(m.matchId)
+                          : router.push({ pathname: '/match', params: { matchId: m.matchId } })
+                      }
+                      style={styles.historyRow}
+                    >
+                      <View style={styles.historyLeft}>
+                        <View
                           style={[
-                            styles.resultPillText,
+                            styles.resultPill,
                             {
-                              color:
+                              backgroundColor:
                                 m.status !== 'COMPLETED'
-                                  ? COLORS.cyan
+                                  ? COLORS.cyanSoft
                                   : m.won
-                                    ? COLORS.emerald
-                                    : COLORS.rose,
+                                    ? COLORS.emeraldSoft
+                                    : COLORS.roseSoft,
                             },
                           ]}
                         >
-                          {m.status !== 'COMPLETED'
-                            ? 'RESUME'
-                            : m.mode === 'PRACTICE'
-                              ? 'DONE'
-                              : m.won
-                                ? 'WIN'
-                                : m.opponentScore === m.score
-                                  ? 'DRAW'
-                                  : 'LOSS'}
+                          <Text
+                            style={[
+                              styles.resultPillText,
+                              {
+                                color:
+                                  m.status !== 'COMPLETED'
+                                    ? COLORS.cyan
+                                    : m.won
+                                      ? COLORS.emerald
+                                      : COLORS.rose,
+                              },
+                            ]}
+                          >
+                            {m.status !== 'COMPLETED'
+                              ? 'RESUME'
+                              : m.mode === 'PRACTICE'
+                                ? 'DONE'
+                                : m.won
+                                  ? 'WIN'
+                                  : m.opponentScore === m.score
+                                    ? 'DRAW'
+                                    : 'LOSS'}
+                          </Text>
+                        </View>
+                        <View style={styles.historyMetaCol}>
+                          <Text style={styles.historyTitle} numberOfLines={1} ellipsizeMode="tail">
+                            {gameMeta?.name ?? m.gameId} ·{' '}
+                            {m.mode === 'BOT' ? m.botDifficulty ?? 'BOT' : 'Practice'}
+                          </Text>
+                          <Text style={styles.historyMeta} numberOfLines={1}>
+                            {m.correctCount}/{m.totalRounds} correct · +{m.xpEarned} XP
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.historyRight}>
+                        <Text style={styles.historyScore} numberOfLines={1}>
+                          {m.score}
+                          {m.opponentScore !== null ? ` vs ${m.opponentScore}` : ''}
+                        </Text>
+                        <Text style={styles.historyReviewLink}>
+                          {m.status === 'COMPLETED' ? 'Review →' : 'Continue →'}
                         </Text>
                       </View>
-                      <View style={styles.historyMetaCol}>
-                        <Text style={styles.historyTitle} numberOfLines={1} ellipsizeMode="tail">
-                          Pulse Arithmetic ·{' '}
-                          {m.mode === 'BOT' ? `${m.botDifficulty ?? 'TACTICIAN'}` : 'Practice'}
-                        </Text>
-                        <Text style={styles.historyMeta} numberOfLines={1}>
-                          {m.correctCount}/{m.totalRounds} correct · +{m.xpEarned} XP
-                        </Text>
-                      </View>
-                    </View>
-                    <View style={styles.historyRight}>
-                      <Text style={styles.historyScore} numberOfLines={1}>
-                        {m.score}
-                        {m.opponentScore !== null ? ` vs ${m.opponentScore}` : ''}
-                      </Text>
-                      <Text style={styles.historyReviewLink}>
-                        {m.status === 'COMPLETED' ? 'Review →' : 'Continue →'}
-                      </Text>
-                    </View>
-                  </Pressable>
-                ))}
+                    </Pressable>
+                  );
+                })}
               </View>
             )}
           </View>
         </ScrollView>
-
-        {/* Honest Preview Modal for M4 Games */}
-        <Modal
-          transparent
-          visible={Boolean(previewGame)}
-          animationType="fade"
-          onRequestClose={() => setPreviewGame(null)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalCard}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>{previewGame?.name}</Text>
-                <Pressable onPress={() => setPreviewGame(null)} style={styles.modalClose}>
-                  <X size={18} color={COLORS.textSecondary} />
-                </Pressable>
-              </View>
-              <Text style={styles.modalBadge}>
-                Scheduled for Milestone {previewGame?.playableInMilestone} · Unlock Level{' '}
-                {previewGame?.unlockLevel}
-              </Text>
-              <Text style={styles.modalCopy}>{previewGame?.shortDesc}</Text>
-              <Text style={styles.modalSpec}>
-                Default format: {previewGame?.defaultRounds} rounds ·{' '}
-                {previewGame ? Math.round(previewGame.roundDurationMs / 1000) : 0}s timer · Server
-                validated
-              </Text>
-              <Button3D
-                label="Play Pulse Arithmetic Now"
-                variant="cyan"
-                size="md"
-                onPress={() => {
-                  setPreviewGame(null);
-                  startMatch();
-                }}
-              />
-            </View>
-          </View>
-        </Modal>
       </SafeAreaView>
     </LinearGradient>
   );
@@ -711,9 +687,9 @@ const styles = StyleSheet.create({
   },
   brandSub: {
     color: COLORS.textMuted,
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '700',
-    letterSpacing: 1.5,
+    letterSpacing: 1.4,
   },
   topActions: {
     flexDirection: 'row',
@@ -730,15 +706,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 6,
   },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  statusText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusText: { fontSize: 12, fontWeight: '700' },
   iconPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -750,10 +719,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  iconPillText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
+  iconPillText: { fontSize: 12, fontWeight: '700' },
   iconSquare: {
     width: 34,
     height: 34,
@@ -774,12 +740,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.rose,
     backgroundColor: COLORS.roseSoft,
   },
-  errorText: {
-    flex: 1,
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
+  errorText: { flex: 1, color: COLORS.textPrimary, fontSize: 13, fontWeight: '600' },
   retryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -789,32 +750,12 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: '#1E293B',
   },
-  retryText: {
-    color: COLORS.textPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  heroCard: {
-    backgroundColor: '#0E1627',
-  },
-  heroInner: {
-    padding: SPACING.lg,
-    gap: SPACING.lg,
-  },
-  heroInnerWide: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: SPACING.xl,
-  },
-  heroLeft: {
-    flex: 1.35,
-    gap: 14,
-  },
-  heroRight: {
-    flex: 0.9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  retryText: { color: COLORS.textPrimary, fontSize: 12, fontWeight: '700' },
+  heroCard: { backgroundColor: '#0E1627' },
+  heroInner: { padding: SPACING.lg, gap: SPACING.lg },
+  heroInnerWide: { flexDirection: 'row', alignItems: 'center', padding: SPACING.xl },
+  heroLeft: { flex: 1.35, gap: 14 },
+  heroRight: { flex: 0.9, alignItems: 'center', justifyContent: 'center' },
   eyebrow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -827,12 +768,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(34,211,238,0.3)',
   },
-  eyebrowText: {
-    color: COLORS.cyan,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-  },
+  eyebrowText: { color: COLORS.cyan, fontSize: 10, fontWeight: '800', letterSpacing: 1.1 },
   heroHeading: {
     color: COLORS.textPrimary,
     fontSize: 32,
@@ -840,25 +776,10 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: -0.6,
   },
-  heroHeadingWide: {
-    fontSize: 42,
-    lineHeight: 48,
-  },
-  heroCopy: {
-    color: COLORS.textSecondary,
-    fontSize: 15,
-    lineHeight: 22,
-    maxWidth: 520,
-  },
-  configBlock: {
-    gap: 10,
-    marginTop: 4,
-  },
-  segmentRow: {
-    flexDirection: 'row',
-    gap: 8,
-    maxWidth: 320,
-  },
+  heroHeadingWide: { fontSize: 40, lineHeight: 46 },
+  heroCopy: { color: COLORS.textSecondary, fontSize: 15, lineHeight: 22, maxWidth: 520 },
+  configBlock: { gap: 10, marginTop: 4 },
+  segmentRow: { flexDirection: 'row', gap: 8, maxWidth: 320 },
   segmentBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -871,27 +792,10 @@ const styles = StyleSheet.create({
     borderColor: COLORS.surfaceBorderBright,
     backgroundColor: COLORS.surfaceRaised,
   },
-  segmentActiveCyan: {
-    backgroundColor: COLORS.cyan,
-    borderColor: '#67E8F9',
-  },
-  segmentText: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  segmentTextActive: {
-    color: '#05202A',
-  },
-  pillOptionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  optionGroup: {
-    flexDirection: 'row',
-    gap: 6,
-  },
+  segmentActiveCyan: { backgroundColor: COLORS.cyan, borderColor: '#67E8F9' },
+  segmentText: { color: COLORS.textSecondary, fontSize: 14, fontWeight: '800' },
+  segmentTextActive: { color: '#05202A' },
+  optionGroup: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   miniPill: {
     paddingHorizontal: 11,
     paddingVertical: 6,
@@ -900,15 +804,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.surfaceBorderBright,
     backgroundColor: '#121B2E',
   },
-  miniPillText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  ctaRow: {
-    flexDirection: 'row',
-    marginTop: 6,
-  },
+  miniPillText: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
+  ctaRow: { flexDirection: 'row', marginTop: 6 },
   mascotPedestal: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -917,63 +814,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(34,211,238,0.22)',
     backgroundColor: 'rgba(10, 16, 30, 0.72)',
-    minWidth: 210,
+    minWidth: 206,
   },
-  mascotCaption: {
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  mascotName: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '900',
-    letterSpacing: 3,
-  },
-  mascotMode: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  sectionHeaderText: {
-    flex: 1,
-    minWidth: 0,
-  },
-  sectionTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 22,
-    fontWeight: '900',
-    letterSpacing: -0.3,
-  },
-  sectionSubtitle: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    marginTop: 2,
-  },
-  refreshLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    flexShrink: 0,
-  },
-  refreshLinkText: {
-    color: COLORS.cyan,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  filterRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 2,
-  },
+  mascotCaption: { alignItems: 'center', marginTop: 4 },
+  mascotName: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '900', letterSpacing: 3 },
+  mascotMode: { color: COLORS.textMuted, fontSize: 11, fontWeight: '600', marginTop: 2 },
+  filterRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
   filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -985,22 +831,50 @@ const styles = StyleSheet.create({
     borderColor: COLORS.surfaceBorder,
     backgroundColor: COLORS.surface,
   },
-  filterChipText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  gameGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  filterChipText: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '700' },
+  sectionsStack: { gap: 18 },
+  categorySection: {
+    backgroundColor: 'rgba(14, 21, 37, 0.72)',
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    padding: 16,
     gap: 14,
   },
-  gameCardCell: {
-    minWidth: 260,
+  catSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  gameCard: {
-    padding: 0,
+  catSectionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+    minWidth: 0,
   },
+  catIconTile: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  catSectionTitle: { fontSize: 20, fontWeight: '900', letterSpacing: -0.2 },
+  catSectionTagline: { color: COLORS.textSecondary, fontSize: 12.5, marginTop: 1 },
+  sectionCountPill: {
+    borderWidth: 1,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    flexShrink: 0,
+  },
+  sectionCountText: { fontSize: 11, fontWeight: '800' },
+  gameGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
+  gameCardCell: { minWidth: 260 },
+  gameCard: { padding: 0 },
   gameCardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1017,25 +891,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 4,
   },
-  catBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.9,
-  },
-  milestoneBadge: {
+  catBadgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.9 },
+  liveBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     borderWidth: 1,
+    borderColor: COLORS.emerald,
+    backgroundColor: COLORS.emeraldSoft,
     borderRadius: RADII.pill,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  milestoneText: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-  },
+  liveBadgeText: { color: COLORS.emerald, fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
   gameName: {
     color: COLORS.textPrimary,
     fontSize: 19,
@@ -1061,15 +929,26 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#1B2740',
   },
-  gameMeta: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
+  gameMeta: { color: COLORS.textMuted, fontSize: 12, fontWeight: '600' },
+  gameAction: { fontSize: 13, fontWeight: '800' },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  gameAction: {
-    fontSize: 13,
-    fontWeight: '800',
+  sectionHeaderText: { flex: 1, minWidth: 0 },
+  sectionTitle: { color: COLORS.textPrimary, fontSize: 22, fontWeight: '900', letterSpacing: -0.3 },
+  sectionSubtitle: { color: COLORS.textSecondary, fontSize: 13, marginTop: 2 },
+  refreshLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    flexShrink: 0,
   },
+  refreshLinkText: { color: COLORS.cyan, fontSize: 13, fontWeight: '700' },
   stateBox: {
     padding: 24,
     borderRadius: RADII.lg,
@@ -1079,19 +958,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  stateTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  stateText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    textAlign: 'center',
-  },
-  historyList: {
-    gap: 10,
-  },
+  stateTitle: { color: COLORS.textPrimary, fontSize: 16, fontWeight: '800' },
+  stateText: { color: COLORS.textSecondary, fontSize: 13, textAlign: 'center' },
+  historyList: { gap: 10 },
   historyRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1103,17 +972,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     gap: 12,
   },
-  historyLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-    minWidth: 0,
-  },
-  historyMetaCol: {
-    flex: 1,
-    minWidth: 0,
-  },
+  historyLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
+  historyMetaCol: { flex: 1, minWidth: 0 },
   resultPill: {
     paddingHorizontal: 9,
     paddingVertical: 5,
@@ -1122,81 +982,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexShrink: 0,
   },
-  resultPillText: {
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 0.7,
-  },
-  historyTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  historyMeta: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    marginTop: 2,
-  },
-  historyRight: {
-    alignItems: 'flex-end',
-    flexShrink: 0,
-  },
-  historyScore: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  historyReviewLink: {
-    color: COLORS.cyan,
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(4, 6, 12, 0.78)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 440,
-    backgroundColor: COLORS.surfaceRaised,
-    borderRadius: RADII.xl,
-    borderWidth: 1,
-    borderColor: COLORS.surfaceBorderBright,
-    padding: 22,
-    gap: 14,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  modalTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  modalClose: {
-    padding: 6,
-    borderRadius: 8,
-    backgroundColor: COLORS.surface,
-  },
-  modalBadge: {
-    color: COLORS.amber,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  modalCopy: {
-    color: COLORS.textSecondary,
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  modalSpec: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
-  },
+  resultPillText: { fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
+  historyTitle: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '700' },
+  historyMeta: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
+  historyRight: { alignItems: 'flex-end', flexShrink: 0 },
+  historyScore: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '800' },
+  historyReviewLink: { color: COLORS.cyan, fontSize: 12, fontWeight: '700', marginTop: 2 },
 });

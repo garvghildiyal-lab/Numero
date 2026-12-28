@@ -6,7 +6,13 @@ import { ThreeErrorBoundary, canUseWebGL } from './ThreeBoundary';
 
 const LazyCountdownCanvas = React.lazy(() => import('./Countdown3DCanvas'));
 
-export function Countdown3D({ value }: { value: number }) {
+export function Countdown3D({
+  value,
+  title = 'NUMERA ARENA',
+}: {
+  value: number;
+  title?: string;
+}) {
   const lowGraphics = useSettingsStore((s) => s.lowGraphics);
   const webglOk = useMemo(() => canUseWebGL(), []);
   const label = value <= 0 ? 'GO!' : String(value);
@@ -25,7 +31,7 @@ export function Countdown3D({ value }: { value: number }) {
       )}
       <View style={styles.center}>
         <Text style={[styles.number, { color: accent }]}>{label}</Text>
-        <Text style={styles.subtitle}>PULSE ARITHMETIC</Text>
+        <Text style={styles.subtitle}>{title.toUpperCase()}</Text>
       </View>
     </View>
   );

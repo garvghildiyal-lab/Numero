@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
-import { scoreRound, type BotDifficulty, type PulseArithmeticSecret } from '@numera/shared';
+import { scoreRound, type BotDifficulty, type PrivateRoundSecret } from '@numera/shared';
 
 interface BotProfile {
   name: string;
   avatarId: string;
   accuracy: number;
-  minReactionMs: number;
-  maxReactionMs: number;
+  minRatio: number;
+  maxRatio: number;
 }
 
 const BOT_PROFILES: Record<BotDifficulty, BotProfile> = {
@@ -14,22 +14,22 @@ const BOT_PROFILES: Record<BotDifficulty, BotProfile> = {
     name: 'Nume Scout',
     avatarId: 'prism-emerald',
     accuracy: 0.68,
-    minReactionMs: 4200,
-    maxReactionMs: 8800,
+    minRatio: 0.35,
+    maxRatio: 0.78,
   },
   TACTICIAN: {
     name: 'Cipher Bot',
     avatarId: 'prism-violet',
     accuracy: 0.82,
-    minReactionMs: 2800,
-    maxReactionMs: 6400,
+    minRatio: 0.24,
+    maxRatio: 0.58,
   },
   ACE: {
     name: 'Apex Vex',
     avatarId: 'prism-rose',
     accuracy: 0.93,
-    minReactionMs: 1700,
-    maxReactionMs: 4200,
+    minRatio: 0.14,
+    maxRatio: 0.38,
   },
 };
 
@@ -43,10 +43,10 @@ export function simulateBotRound(params: {
   difficulty: BotDifficulty;
   roundDifficulty: number;
   durationMs: number;
-  secret: PulseArithmeticSecret;
+  secret: PrivateRoundSecret;
   currentStreak: number;
 }): {
-  answer: number;
+  displayAnswer: string;
   isCorrect: boolean;
   reactionMs: number;
   pointsAwarded: number;
@@ -60,15 +60,10 @@ export function simulateBotRound(params: {
 
   const accRoll = hash.readUInt32LE(0) / 0xffffffff;
   const speedRoll = hash.readUInt32LE(4) / 0xffffffff;
-  const missOffset = (hash.readUInt8(8) % 5) + 1;
-  const missSign = hash.readUInt8(9) % 2 === 0 ? 1 : -1;
 
   const isCorrect = accRoll <= profile.accuracy;
-  const rawReaction =
-    profile.minReactionMs +
-    Math.round(speedRoll * (profile.maxReactionMs - profile.minReactionMs));
-  const reactionMs = Math.min(params.durationMs - 250, Math.max(800, rawReaction));
-  const answer = isCorrect ? params.secret.answer : params.secret.answer + missSign * missOffset;
+  const ratio = profile.minRatio + speedRoll * (profile.maxRatio - profile.minRatio);
+  const reactionMs = Math.min(params.durationMs - 300, Math.max(900, Math.round(params.durationMs * ratio)));
 
   const scored = scoreRound({
     isCorrect,
@@ -79,7 +74,7 @@ export function simulateBotRound(params: {
   });
 
   return {
-    answer,
+    displayAnswer: isCorrect ? params.secret.displayAnswer : 'Missed',
     isCorrect,
     reactionMs,
     pointsAwarded: scored.pointsAwarded,
