@@ -1,0 +1,28 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+.expo/
+.expo-shared/
+web-build/
+coverage/
+
+# Secrets & env
+.env
+.env.local
+server/.env
+*.log
+
+# OS / home directory artifacts (since workspace root is $HOME)
+.DS_Store
+.android/
+.bash_logout
+.bashrc
+.cache/
+.gemini/
+.gitconfig
+.gradle/
+.local/
+.npm/
+.profile
+server/prisma/*.db

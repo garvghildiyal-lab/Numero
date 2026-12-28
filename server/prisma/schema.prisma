@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum GameCategory {
+  MATH
+  PUZZLE
+  MEMORY
+  LOGIC
+}
+
+enum MatchMode {
+  PRACTICE
+  BOT
+  RANKED_1V1
+  ROOM
+  CONTEST
+  DAILY
+}
+
+enum MatchStatus {
+  ACTIVE
+  COMPLETED
+  FORFEITED
+}
+
+enum BotDifficulty {
+  ROOKIE
+  TACTICIAN
+  ACE
+}
+
+enum UserRole {
+  USER
+  MOD
+  ADMIN
+}
+
+model User {
+  id             String           @id @default(cuid())
+  username       String           @unique
+  displayName    String
+  avatarId       String           @default("prism-cyan")
+  countryCode    String           @default("IN")
+  role           UserRole         @default(USER)
+  isGuest        Boolean          @default(true)
+  xp             Int              @default(0)
+  level          Int              @default(1)
+  currentStreak  Int              @default(0)
+  longestStreak  Int              @default(0)
+  streakFreezes  Int              @default(1)
+  lastPlayedDate String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  ratings        CategoryRating[]
+  matches        MatchParticipant[]
+}
+
+model CategoryRating {
+  id          String       @id @default(cuid())
+  userId      String
+  category    GameCategory
+  rating      Int          @default(1200)
+  gamesPlayed Int          @default(0)
+  wins        Int          @default(0)
+  losses      Int          @default(0)
+  draws       Int          @default(0)
+  updatedAt   DateTime     @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category])
+}
+
+model Match {
+  id                String             @id @default(cuid())
+  gameId            String
+  category          GameCategory
+  mode              MatchMode
+  botDifficulty     BotDifficulty?
+  status            MatchStatus        @default(ACTIVE)
+  seed              String
+  totalRounds       Int
+  currentRoundIndex Int                @default(0)
+  startDifficulty   Int                @default(2)
+  winnerId          String?
+  xpEarned          Int                @default(0)
+  startedAt         DateTime           @default(now())
+  endedAt           DateTime?
+
+  participants      MatchParticipant[]
+  rounds            MatchRound[]
+}
+
+model MatchParticipant {
+  id            String            @id @default(cuid())
+  matchId       String
+  userId        String?
+  displayName   String
+  avatarId      String            @default("prism-cyan")
+  isBot         Boolean           @default(false)
+  score         Int               @default(0)
+  correctCount  Int               @default(0)
+  streak        Int               @default(0)
+  bestStreak    Int               @default(0)
+  totalTimeMs   Int               @default(0)
+  answeredCount Int               @default(0)
+
+  match       Match             @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user        User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  submissions MatchSubmission[]
+}
+
+model MatchRound {
+  id            String            @id @default(cuid())
+  matchId       String
+  roundIndex    Int
+  difficulty    Int
+  durationMs    Int
+  publicPayload Json
+  secretAnswer  Json
+  startedAt     DateTime?
+  expiresAt     DateTime?
+
+  match       Match             @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  submissions MatchSubmission[]
+
+  @@unique([matchId, roundIndex])
+}
+
+model MatchSubmission {
+  id            String           @id @default(cuid())
+  roundId       String
+  participantId String
+  answer        Json?
+  isCorrect     Boolean
+  reactionMs    Int
+  pointsAwarded Int
+  streakAfter   Int
+  submittedAt   DateTime         @default(now())
+
+  round       MatchRound       @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  participant MatchParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@unique([roundId, participantId])
+}

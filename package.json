@@ -1,0 +1,18 @@
+{
+  "name": "numera",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "dev:server": "pnpm --filter @numera/server dev",
+    "dev:app": "pnpm --filter @numera/app web",
+    "build": "pnpm --filter @numera/shared build && pnpm --filter @numera/server build",
+    "test": "pnpm --filter @numera/shared test && pnpm --filter @numera/server test",
+    "typecheck": "pnpm --filter @numera/shared typecheck && pnpm --filter @numera/server typecheck && pnpm --filter @numera/app typecheck",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:push": "pnpm --filter @numera/server db:push",
+    "db:generate": "pnpm --filter @numera/server db:generate",
+    "db:seed": "pnpm --filter @numera/server db:seed"
+  }
+}
